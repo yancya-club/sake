@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+DATABASE_URL="${DATABASE_URL:-postgres://sqlql_migrator:sqlql_dev_password@localhost:5432/sake}"
+export DATABASE_URL
+
+echo "==> Running SQLQL migrations..."
+bundle exec sqlql db migrate --dir=db/migrations --url="$DATABASE_URL"
+
+echo "==> Syncing SQLQL CommandDSL SECURITY DEFINER functions..."
+bundle exec sqlql db sync --commands=db/commands --owner=sqlql_writer --app-role=sqlql_app --prune --url="$DATABASE_URL"
+
+if [ "${SKIP_SEEDS:-0}" != "1" ]; then
+  echo "==> Loading initial sake cellar seeds (idempotent)..."
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seeds.sql
+fi
+
+echo "==> Done! Start the server with: bin/dev"

@@ -1,0 +1,12 @@
+.env
+.env.local
+/tmp/
+*.log
+.bundle/
+vendor/bundle/
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.*
+infra/**/terraform.tfvars
+.wrangler/
+node_modules/

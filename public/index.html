@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>sake.yancya.club — 地下日本酒セラー</title>
+  <meta name="description" content="yancya の地下セラーに保存している日本酒の在庫・熟成・テイスティング記録（Powered by SQLQL）" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-seal" aria-hidden="true">酒</div>
+        <div>
+          <h1 class="brand-title">sake.yancya.club</h1>
+          <p class="brand-sub">地下日本酒セラー在庫台帳 <span class="sep">·</span> <a href="https://github.com/sqlql/sqlql" target="_blank" rel="noopener">Powered by SQLQL</a></p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="live-badge" class="live-badge" title="SQLQL EMIT CHANGES (PostgreSQL pg_notify SSE)">
+          <span class="dot"></span><span id="live-badge-text">CONNECTING</span>
+        </span>
+        <button id="btn-sql-console" class="btn btn-ghost" type="button">SQLQL Console</button>
+        <button id="btn-add-bottle" class="btn btn-primary hidden" type="button">＋ 日本酒を追加</button>
+        <button id="btn-auth" class="btn btn-outline" type="button">管理者ログイン</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Cellar KPI Summary (queried from SQLQL VirtualCTE `cellar_summary`) -->
+    <section class="summary-grid" aria-label="地下セラー集計">
+      <div class="summary-card">
+        <div class="summary-label">在庫本数</div>
+        <div class="summary-value" id="stat-in-stock">—</div>
+        <div class="summary-sub" id="stat-breakdown">未開栓 — / 開栓済 — / 飲み切り —</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">推定残量</div>
+        <div class="summary-value" id="stat-remaining-l">—</div>
+        <div class="summary-sub" id="stat-total-l">総容量 —</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">蔵元</div>
+        <div class="summary-value" id="stat-breweries">—</div>
+        <div class="summary-sub" id="stat-prefectures">—</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">アクセス権限</div>
+        <div class="summary-value summary-role" id="stat-role">閲覧（公開）</div>
+        <div class="summary-sub" id="stat-role-sub">SQLQL LabelPolicy: :public</div>
+      </div>
+    </section>
+
+    <!-- SQLQL Interactive Read-Only Console -->
+    <section id="sql-console-panel" class="console-panel hidden" aria-label="SQLQL Read-Only Console">
+      <div class="console-header">
+        <div>
+          <h2>SQLQL Read-Only Console</h2>
+          <p class="muted"><code>POST /sqlql</code> に直接 PostgreSQL <code>SELECT</code> クエリを送信します（AST検証＋CTEサンドボックス＋LabelPolicy適用）。</p>
+        </div>
+        <button id="btn-close-console" class="icon-btn" type="button" aria-label="閉じる">✕</button>
+      </div>
+      <div class="console-presets">
+        <button type="button" class="chip preset-btn" data-sql="SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id;">全ボトル基本情報</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT brewery, COUNT(*) AS bottles, SUM(volume_ml) AS total_ml FROM sake_bottles WHERE status <> 'empty' GROUP BY brewery ORDER BY bottles DESC, brewery;">蔵元別集計</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT name, brewery, brew_year, smv, serving_temp FROM sake_bottles WHERE smv >= 8 ORDER BY smv DESC;">辛口・燗向き（+8以上）</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT * FROM cellar_summary;">VirtualCTE: cellar_summary</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT id, name, private_notes, purchase_price_jpy FROM sake_bottles;">非公開カラム権限テスト</button>
+      </div>
+      <textarea id="sql-input" class="sql-textarea" rows="4" spellcheck="false">SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id;</textarea>
+      <div class="console-footer">
+        <button id="btn-run-sql" class="btn btn-primary" type="button">クエリ実行 (POST /sqlql)</button>
+        <span id="sql-status" class="muted"></span>
+      </div>
+      <pre id="sql-output" class="sql-output hidden"></pre>
+    </section>
+
+    <!-- Filters & Search -->
+    <section class="toolbar" aria-label="絞り込みと並び替え">
+      <div class="status-tabs" role="tablist">
+        <button type="button" class="tab active" data-status="all">すべて</button>
+        <button type="button" class="tab" data-status="sealed">未開栓</button>
+        <button type="button" class="tab" data-status="opened">開栓済</button>
+        <button type="button" class="tab" data-status="empty">飲み切り</button>
+      </div>
+      <div class="filter-controls">
+        <input id="search-input" type="search" class="input" placeholder="銘柄・蔵元・原料米で検索…" />
+        <select id="filter-brewery" class="select" aria-label="蔵元で絞り込み">
+          <option value="">すべての蔵元</option>
+        </select>
+        <select id="filter-category" class="select" aria-label="種別で絞り込み">
+          <option value="">すべての種別</option>
+        </select>
+        <select id="sort-select" class="select" aria-label="並び替え">
+          <option value="id_asc">登録順</option>
+          <option value="bottled_desc">製造年月（新しい順）</option>
+          <option value="smv_desc">日本酒度（辛口順）</option>
+          <option value="abv_desc">アルコール度数（高い順）</option>
+          <option value="brewery_asc">蔵元順</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Bottle Grid -->
+    <section id="bottle-grid" class="bottle-grid" aria-live="polite"></section>
+    <div id="empty-state" class="empty-state hidden">条件に一致する日本酒がありません。</div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span><a href="https://yancya.club">yancya.club</a> / sake.yancya.club</span>
+      <span>Built with <a href="https://github.com/sqlql/sqlql" target="_blank" rel="noopener">SQLQL</a> · PostgreSQL-native CQRS + Live Query + MCP</span>
+    </div>
+  </footer>
+
+  <!-- Bottle Detail Modal -->
+  <dialog id="detail-dialog" class="modal modal-lg">
+    <div class="modal-header">
+      <div>
+        <div id="detail-badges" class="badge-row"></div>
+        <h2 id="detail-title" class="modal-title"></h2>
+        <p id="detail-brewery" class="muted"></p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog="detail-dialog" aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body detail-layout">
+      <div class="detail-photos">
+        <div class="photo-stage">
+          <img id="detail-main-photo" src="" alt="" />
+        </div>
+        <div class="photo-switcher" id="detail-photo-switcher"></div>
+      </div>
+      <div class="detail-info">
+        <dl class="spec-grid" id="detail-specs"></dl>
+
+        <div id="detail-label-notes-wrap" class="note-box hidden">
+          <h3>ラベル記載・特徴</h3>
+          <p id="detail-label-notes"></p>
+        </div>
+
+        <div id="detail-tasting-notes-wrap" class="note-box hidden">
+          <h3>最新の感想</h3>
+          <p id="detail-tasting-notes"></p>
+        </div>
+
+        <div id="detail-confidential-wrap" class="note-box note-confidential hidden">
+          <h3>管理者専用メモ <span class="pill-confidential">SQLQL :confidential</span></h3>
+          <p id="detail-price"></p>
+          <p id="detail-private-notes"></p>
+        </div>
+
+        <div id="detail-admin-actions" class="admin-actions hidden">
+          <button id="btn-action-open" class="btn btn-primary" type="button">開栓する</button>
+          <button id="btn-action-taste" class="btn btn-outline" type="button">テイスティング記録</button>
+          <button id="btn-action-finish" class="btn btn-outline" type="button">飲み切り</button>
+          <button id="btn-action-edit" class="btn btn-ghost" type="button">編集</button>
+          <button id="btn-action-delete" class="btn btn-danger" type="button">削除</button>
+        </div>
+
+        <div class="logs-section">
+          <h3>テイスティング・状態ログ</h3>
+          <ul id="detail-logs" class="logs-list"></ul>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Admin Login Modal -->
+  <dialog id="auth-dialog" class="modal modal-sm">
+    <div class="modal-header">
+      <h2 class="modal-title">管理者認証</h2>
+      <button type="button" class="icon-btn" data-close-dialog="auth-dialog" aria-label="閉じる">✕</button>
+    </div>
+    <form id="auth-form" class="modal-body form-stack">
+      <p class="muted">管理者トークン（<code>SAKE_ADMIN_TOKEN</code>）を入力すると、ボトルの追加・開栓・飲み切り・編集および非公開メモの閲覧が可能になります。</p>
+      <label class="field">
+        <span>管理者トークン</span>
+        <input id="auth-token-input" type="password" class="input" autocomplete="current-password" required />
+      </label>
+      <div id="auth-error" class="form-error hidden"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="auth-dialog">キャンセル</button>
+        <button type="submit" class="btn btn-primary">ログイン</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add / Edit Bottle Modal -->
+  <dialog id="bottle-form-dialog" class="modal modal-md">
+    <div class="modal-header">
+      <h2 id="bottle-form-title" class="modal-title">日本酒を追加</h2>
+      <button type="button" class="icon-btn" data-close-dialog="bottle-form-dialog" aria-label="閉じる">✕</button>
+    </div>
+    <form id="bottle-form" class="modal-body form-stack">
+      <input type="hidden" id="bf-id" />
+      <div class="form-grid-2">
+        <label class="field">
+          <span>銘柄名 *</span>
+          <input id="bf-name" type="text" class="input" required />
+        </label>
+        <label class="field">
+          <span>ふりがな</span>
+          <input id="bf-kana" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>蔵元 *</span>
+          <input id="bf-brewery" type="text" class="input" required />
+        </label>
+        <label class="field">
+          <span>特定名称・種別</span>
+          <input id="bf-category" type="text" class="input" value="純米酒" />
+        </label>
+        <label class="field">
+          <span>都道府県</span>
+          <input id="bf-prefecture" type="text" class="input" value="島根県" />
+        </label>
+        <label class="field">
+          <span>市区町村</span>
+          <input id="bf-municipality" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>醸造年度 (BY)</span>
+          <input id="bf-brew-year" type="text" class="input" placeholder="例: 2025BY, R4BY, 30BY" />
+        </label>
+        <label class="field">
+          <span>原料米</span>
+          <input id="bf-rice" type="text" class="input" placeholder="例: 山田錦 100%" />
+        </label>
+        <label class="field">
+          <span>精米歩合 (%)</span>
+          <input id="bf-polishing" type="number" min="1" max="100" class="input" />
+        </label>
+        <label class="field">
+          <span>アルコール度数 (%)</span>
+          <input id="bf-abv" type="number" step="0.1" min="1" max="30" class="input" />
+        </label>
+        <label class="field">
+          <span>日本酒度</span>
+          <input id="bf-smv" type="number" step="0.5" class="input" placeholder="例: +8.5" />
+        </label>
+        <label class="field">
+          <span>酸度</span>
+          <input id="bf-acidity" type="number" step="0.1" class="input" />
+        </label>
+        <label class="field">
+          <span>使用酵母</span>
+          <input id="bf-yeast" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>容量 (ml)</span>
+          <input id="bf-volume" type="number" class="input" value="1800" />
+        </label>
+        <label class="field">
+          <span>製造・出荷年月</span>
+          <input id="bf-bottled-ym" type="text" class="input" placeholder="YYYY-MM" />
+        </label>
+        <label class="field">
+          <span>保管場所</span>
+          <input id="bf-location" type="text" class="input" value="地下セラー" />
+        </label>
+        <label class="field">
+          <span>状態</span>
+          <select id="bf-status" class="select">
+            <option value="sealed">未開栓 (sealed)</option>
+            <option value="opened">開栓済 (opened)</option>
+            <option value="empty">飲み切り (empty)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>残量 (%)</span>
+          <input id="bf-remaining" type="number" min="0" max="100" class="input" value="100" />
+        </label>
+      </div>
+      <label class="field">
+        <span>おすすめの飲み方</span>
+        <input id="bf-serving" type="text" class="input" placeholder="例: お燗推奨（60℃）" />
+      </label>
+      <label class="field">
+        <span>ラベル記載の特徴・メモ（公開）</span>
+        <textarea id="bf-label-notes" class="input" rows="2"></textarea>
+      </label>
+      <div class="form-grid-2">
+        <label class="field">
+          <span>購入価格（円・管理者専用）</span>
+          <input id="bf-price" type="number" min="0" class="input" />
+        </label>
+        <label class="field">
+          <span>管理者専用メモ（購入店等）</span>
+          <input id="bf-private-notes" type="text" class="input" />
+        </label>
+      </div>
+      <div id="bf-error" class="form-error hidden"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="bottle-form-dialog">キャンセル</button>
+        <button type="submit" class="btn btn-primary">保存する</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Quick Action Modal (Open / Taste / Finish / Delete Confirm) -->
+  <dialog id="action-dialog" class="modal modal-sm">
+    <div class="modal-header">
+      <h2 id="action-title" class="modal-title">記録</h2>
+      <button type="button" class="icon-btn" data-close-dialog="action-dialog" aria-label="閉じる">✕</button>
+    </div>
+    <form id="action-form" class="modal-body form-stack">
+      <div id="action-fields" class="form-stack"></div>
+      <div id="action-error" class="form-error hidden"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="action-dialog">キャンセル</button>
+        <button id="action-submit" type="submit" class="btn btn-primary">実行</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require "sqlql/adapters/mcp/stdio"
+
+ENV["SAKE_ENABLE_CDC"] = "false"
+require_relative "../app"
+
+role = ENV.fetch("SAKE_MCP_ROLE", "anonymous")
+actor = ENV.fetch("SAKE_MCP_ACTOR", "mcp:stdio")
+
+transport = SQLQL::Adapters::MCP::StdioTransport.new(
+  server: SAKE_APP.mcp_server,
+  role: role,
+  actor: actor
+)
+transport.run

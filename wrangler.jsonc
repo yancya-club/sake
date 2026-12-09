@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "sake-yancya-club",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "routes": [
+    {
+      "pattern": "sake.yancya.club",
+      "custom_domain": true
+    }
+  ],
+  "containers": [
+    {
+      "class_name": "SakeCellarContainer",
+      "image": "./Dockerfile",
+      "max_instances": 2
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SAKE_CELLAR",
+        "class_name": "SakeCellarContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SakeCellarContainer"]
+    }
+  ]
+}

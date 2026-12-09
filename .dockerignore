@@ -1,0 +1,9 @@
+.git
+.env
+.env.local
+.wrangler
+infra
+test
+tmp
+*.log
+node_modules

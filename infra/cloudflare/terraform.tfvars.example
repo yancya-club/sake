@@ -1,0 +1,5 @@
+app_name             = "sake-yancya-club"
+account_id           = "<cloudflare-account-id>"
+external_pg_host     = "<neon-endpoint>.ap-southeast-1.aws.neon.tech"
+external_pg_database = "sake"
+external_pg_password = "<sqlql-reader-password>"
