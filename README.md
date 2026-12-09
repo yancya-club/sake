@@ -88,26 +88,14 @@ SAKE_MCP_ROLE=admin ./bin/mcp-stdio
 bundle exec rake
 ```
 
-## デプロイ構成（Cloudflare + Neon PostgreSQL）
+## デプロイ構成（home-proxmox LXC 107 + PostgreSQL 18 + Cloudflare Tunnel）
 
-DNS を管理している Cloudflare と一元化する構成を用意しています。
+本番運用は自宅 Proxmox（`yancya/servers` の `machines/proxmox/terraform/sake.tf` / VMID `107`）上の Ubuntu 24.04 LXC に **PostgreSQL 18 + SQLQL (Puma) + `cloudflared`** を同居させ、`https://sake.yancya.club` のみを Cloudflare Tunnel で公開する構成です（PostgreSQL 5432 は非公開・レイテンシゼロ・月額 $0）。
 
-1. **PostgreSQL（Neon 等）を準備**し、`db/init/00_roles.sql` で 4 ロール作成後、マイグレーション・コマンド同期・シードを実行:
-   ```sh
-   DATABASE_URL="postgres://..." bin/setup
-   ```
-2. **Cloudflare Hyperdrive (Terraform)** を適用（`sqlql g deploy --cloud=cloudflare --db=neon` で生成）:
-   ```sh
-   cd infra/cloudflare
-   cp terraform.tfvars.example terraform.tfvars
-   terraform init && terraform apply
-   ```
-3. **Cloudflare Workers + Containers** へデプロイ（`wrangler.jsonc` / `Dockerfile` / `worker/index.ts`）:
-   ```sh
-   wrangler secret put SQLQL_READ_URL
-   wrangler secret put SQLQL_WRITE_URL
-   wrangler secret put SAKE_ADMIN_TOKEN
-   wrangler deploy
-   ```
-   `wrangler.jsonc` の `custom_domain: true` により `https://sake.yancya.club` が自動設定されます。
-   さらに Cloudflare Access を併用する場合は `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` / `SAKE_ADMIN_EMAILS` を環境変数に設定してください。
+詳細な構築・更新手順は [docs/deploy-proxmox.md](docs/deploy-proxmox.md) を参照してください。
+
+- LXC プロビジョニング: `deploy/proxmox/provision-lxc.sh`
+- systemd サービス定義: `deploy/proxmox/sake-cellar.service`
+- 更新スクリプト: `deploy/proxmox/deploy.sh`
+- （代替）Docker Compose 本番構成: `compose.prod.yml`
+- （参考）Cloudflare Hyperdrive + Workers/Containers 用 Terraform 雛形: `infra/cloudflare/` / `wrangler.jsonc`

@@ -1,0 +1,25 @@
+[Unit]
+Description=sake.yancya.club (SQLQL Sake Cellar Web Application)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=sake
+Group=sake
+WorkingDirectory=/opt/sake
+EnvironmentFile=/etc/sake-cellar/env
+Environment=RACK_ENV=production
+Environment=PATH=/home/sake/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/sake/.local/share/mise/shims/bundle exec puma -C config/puma.rb -b tcp://127.0.0.1:9292
+Restart=always
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/sake
+
+[Install]
+WantedBy=multi-user.target

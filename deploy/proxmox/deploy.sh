@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Routine deployment update script inside LXC 107 (run as root)
+APP_USER="sake"
+APP_DIR="/opt/sake"
+ENV_FILE="/etc/sake-cellar/env"
+
+su - "$APP_USER" -c "
+  set -euo pipefail
+  export PATH=\"\$HOME/.local/bin:\$HOME/.local/share/mise/shims:\$PATH\"
+  cd '${APP_DIR}'
+  git pull --ff-only
+  bundle install --jobs 4
+  set -a
+  source '${ENV_FILE}'
+  set +a
+  SKIP_SEEDS=1 ./bin/setup
+"
+
+systemctl restart sake-cellar.service
+sleep 1
+curl -sf http://127.0.0.1:9292/healthz
+echo ""

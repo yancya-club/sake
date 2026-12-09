@@ -1,0 +1,48 @@
+# Optional Docker Compose production stack (PostgreSQL 18 + SQLQL app + Cloudflare Tunnel)
+# For Proxmox LXC 107, native systemd provisioning (`deploy/proxmox/provision-lxc.sh`) is
+# recommended because it avoids Docker-in-LXC overhead. Use this file if running on a VM or Docker host.
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sake
+      POSTGRES_USER: sqlql_migrator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sqlql_migrator -d sake"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      RACK_ENV: production
+      PORT: 8080
+      SQLQL_READ_URL: ${SQLQL_READ_URL:?set SQLQL_READ_URL}
+      SQLQL_WRITE_URL: ${SQLQL_WRITE_URL:?set SQLQL_WRITE_URL}
+      SAKE_ADMIN_TOKEN: ${SAKE_ADMIN_TOKEN:?set SAKE_ADMIN_TOKEN}
+      SAKE_ADMIN_ACTOR: ${SAKE_ADMIN_ACTOR:-yancya}
+      ALLOWED_ORIGINS: https://sake.yancya.club
+      SAKE_ENABLE_CDC: "true"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      - app
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+
+volumes:
+  pgdata:
