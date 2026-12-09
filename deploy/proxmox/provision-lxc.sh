@@ -21,6 +21,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
 
 echo "==> 1. Installing base packages & official PGDG / Cloudflare apt repos..."
 apt-get update -qq
@@ -146,6 +148,7 @@ fi
 echo "==> 7. Installing Ruby gems & running SQLQL migrate / sync / seed..."
 su - "$APP_USER" -c "
   set -euo pipefail
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
   export PATH=\"\$HOME/.local/bin:\$HOME/.local/share/mise/shims:\$PATH\"
   cd '${APP_DIR}'
   bundle config set --local without 'development test'

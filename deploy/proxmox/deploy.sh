@@ -6,8 +6,12 @@ APP_USER="sake"
 APP_DIR="/opt/sake"
 ENV_FILE="/etc/sake-cellar/env"
 
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
 su - "$APP_USER" -c "
   set -euo pipefail
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
   export PATH=\"\$HOME/.local/bin:\$HOME/.local/share/mise/shims:\$PATH\"
   cd '${APP_DIR}'
   git pull --ff-only

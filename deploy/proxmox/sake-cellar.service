@@ -11,6 +11,8 @@ Group=sake
 WorkingDirectory=/opt/sake
 EnvironmentFile=/etc/sake-cellar/env
 Environment=RACK_ENV=production
+Environment=LANG=C.UTF-8
+Environment=LC_ALL=C.UTF-8
 Environment=PATH=/home/sake/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 ExecStart=/home/sake/.local/share/mise/shims/bundle exec puma -C config/puma.rb -b tcp://127.0.0.1:9292
 Restart=always
