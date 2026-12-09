@@ -75,10 +75,11 @@
   }
 
   async function sqlqlQuery(sql, why = "sake cellar UI") {
+    const cleanedSql = String(sql || "").trim().replace(/;\s*$/, "");
     const res = await fetch("/sqlql", {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ sql, why }),
+      body: JSON.stringify({ sql: cleanedSql, why }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -813,6 +814,9 @@
   }
 
   async function boot() {
+    window.addEventListener("beforeunload", () => {
+      if (state.sseAbort) state.sseAbort.abort();
+    });
     wireEvents();
     await refreshAuthStatus();
     await reloadAll();

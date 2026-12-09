@@ -23,14 +23,24 @@ allowed_origins = nil if allowed_origins&.empty?
 
 enable_cdc = ENV.fetch("SAKE_ENABLE_CDC", "true").downcase != "false"
 
+$stdout.sync = true
+
 SAKE_APP = SakeCellar::Application.new(
   executor: executor,
   authenticator: SakeCellar::Authenticator.from_env(ENV),
   root_dir: __dir__,
   allowed_origins: allowed_origins,
   start_cdc: enable_cdc,
-  cdc_url: read_url
+  cdc_url: read_url,
+  logger: $stdout
 )
+
+%w[INT TERM].each do |sig|
+  prev = Signal.trap(sig) do
+    SAKE_APP.stream_registry.close_all
+    prev.call if prev.respond_to?(:call)
+  end
+end
 
 at_exit { SAKE_APP.shutdown }
 

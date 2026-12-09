@@ -2,10 +2,12 @@
 
 require "json"
 require "rack"
+require "stringio"
 require "sqlql"
 require "sqlql/adapters/pg_query/parser"
 require "sqlql/adapters/pg/executor"
 require "sqlql/adapters/rack/app"
+require "sqlql/adapters/rack/sse"
 require "sqlql/adapters/mcp/server"
 require "sqlql/adapters/cdc/pg_notify"
 
@@ -14,8 +16,91 @@ require_relative "auth"
 require_relative "thread_safe_executor"
 
 module SakeCellar
+  # SSE body with periodic `: keepalive` heartbeats so Cloudflare Tunnel never
+  # hits its 100s idle timeout, disconnected clients release Puma threads promptly,
+  # and server shutdown closes all active streams immediately.
+  class HeartbeatStreamBody
+    def initialize(live_query_manager:, subscription:, queue:, registry:, heartbeat_seconds: 20, max_events: nil)
+      @live_query_manager = live_query_manager
+      @subscription = subscription
+      @queue = queue
+      @registry = registry
+      @heartbeat_seconds = heartbeat_seconds
+      @max_events = max_events
+      @closed = false
+      @mutex = Mutex.new
+      @registry.register(self)
+    end
+
+    def each
+      sent = 0
+      until closed?
+        break if !@max_events.nil? && sent >= @max_events
+
+        update = @queue.pop(timeout: @heartbeat_seconds)
+        if update.nil?
+          break if closed? || @queue.closed?
+
+          yield ": keepalive\n\n"
+          next
+        end
+
+        yield SQLQL::Adapters::Rack::SSE.format_event(
+          event: update.event_type,
+          data: { "rows" => update.rows, "subscription_id" => update.subscription_id }
+        )
+        sent += 1
+      end
+    ensure
+      close
+    end
+
+    def closed?
+      @mutex.synchronize { @closed }
+    end
+
+    def close
+      should_cleanup = @mutex.synchronize do
+        return if @closed
+
+        @closed = true
+        true
+      end
+      return unless should_cleanup
+
+      @registry.unregister(self)
+      @live_query_manager.unsubscribe(@subscription.id)
+      @queue.close if @queue.respond_to?(:close)
+    end
+  end
+
+  class StreamRegistry
+    def initialize
+      @mutex = Mutex.new
+      @streams = []
+    end
+
+    def register(stream)
+      @mutex.synchronize { @streams << stream }
+    end
+
+    def unregister(stream)
+      @mutex.synchronize { @streams.delete(stream) }
+    end
+
+    def close_all
+      snapshot = @mutex.synchronize { @streams.dup }
+      snapshot.each(&:close)
+    end
+
+    def count
+      @mutex.synchronize { @streams.length }
+    end
+  end
+
   class Application
-    attr_reader :schema, :command_registry, :engine, :live_query_manager, :mcp_server, :authenticator, :rack_app
+    attr_reader :schema, :command_registry, :engine, :live_query_manager,
+                :mcp_server, :authenticator, :rack_app, :stream_registry
 
     def initialize(
       executor:,
@@ -23,7 +108,10 @@ module SakeCellar
       root_dir: File.expand_path("../..", __dir__),
       allowed_origins: nil,
       start_cdc: false,
-      cdc_url: nil
+      cdc_url: nil,
+      logger: nil,
+      sse_heartbeat_seconds: 20,
+      sse_max_events: nil
     )
       @root_dir = root_dir
       @public_dir = File.join(@root_dir, "public")
@@ -31,6 +119,10 @@ module SakeCellar
       @command_registry = Schema.load_commands(commands_dir: File.join(@root_dir, "db/commands"))
       @executor = executor
       @authenticator = authenticator
+      @logger = logger
+      @sse_heartbeat_seconds = sse_heartbeat_seconds
+      @sse_max_events = sse_max_events
+      @stream_registry = StreamRegistry.new
 
       @engine = SQLQL::Core::Engine.new(
         schema: @schema,
@@ -49,7 +141,8 @@ module SakeCellar
         allow_anonymous: true,
         default_role: "anonymous",
         allowed_origins: allowed_origins,
-        live_query_manager: @live_query_manager
+        live_query_manager: @live_query_manager,
+        sse_max_events: @sse_max_events
       )
 
       @mcp_server = SQLQL::Adapters::MCP::Server.new(
@@ -68,10 +161,26 @@ module SakeCellar
     end
 
     def call(env)
-      @rack_app.call(env)
+      t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      status, headers, body = @rack_app.call(env)
+      elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000.0).round(1)
+      log_request(env, status, elapsed_ms, body)
+      [status, headers, body]
+    rescue StandardError => e
+      elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000.0).round(1)
+      log_line({
+        level: "error",
+        method: env["REQUEST_METHOD"],
+        path: env["PATH_INFO"],
+        status: 500,
+        duration_ms: elapsed_ms,
+        error: "#{e.class}: #{e.message}"
+      })
+      json_response(500, { "error" => "internal server error" })
     end
 
     def shutdown
+      @stream_registry.close_all
       @cdc_adapter&.stop
       @cdc_thread&.join(2)
       @cdc_conn&.close unless @cdc_conn&.finished?
@@ -109,7 +218,11 @@ module SakeCellar
     public
 
     def handle_healthz
-      json_response(200, { "status" => "ok", "service" => "sake.yancya.club" })
+      json_response(200, {
+        "status" => "ok",
+        "service" => "sake.yancya.club",
+        "active_sse_streams" => @stream_registry.count
+      })
     end
 
     def handle_auth_status(env)
@@ -138,6 +251,18 @@ module SakeCellar
         env = env.merge("HTTP_AUTHORIZATION" => "Bearer #{env['HTTP_CF_ACCESS_JWT_ASSERTION'].strip}")
       end
 
+      req_path = env["PATH_INFO"].to_s.chomp("/")
+      method = env["REQUEST_METHOD"].to_s.upcase
+      if req_path == "/sqlql" && method == "POST"
+        raw_body = read_rack_body(env)
+        normalized_body, sql_text, why_text = normalize_query_payload(raw_body, env["CONTENT_TYPE"].to_s)
+        env = env.merge("rack.input" => StringIO.new(normalized_body))
+
+        if sql_text && SQLQL::Core::LiveQueryParser.parse(sql_text).live?
+          return handle_live_query(env, sql_text, why_text)
+        end
+      end
+
       @sqlql_rack.call(env)
     end
 
@@ -149,10 +274,7 @@ module SakeCellar
       principal = @authenticator.authenticate_env(env)
       return json_response(401, { "error" => "unauthorized" }) if principal.nil?
 
-      input = env["rack.input"]
-      input.rewind if input.respond_to?(:rewind)
-      body = input ? input.read.to_s : ""
-
+      body = read_rack_body(env)
       reply = @mcp_server.handle_json(
         body,
         context: principal.context,
@@ -179,9 +301,110 @@ module SakeCellar
 
     private
 
+    def handle_live_query(env, sql_text, why_text)
+      principal = @authenticator.authenticate_env(env)
+      return json_response(401, { "error" => "unauthorized" }) if principal.nil?
+
+      request_id = env["HTTP_X_REQUEST_ID"] || SecureRandom.uuid
+      request = SQLQL::Core::QueryRequest.new(
+        sql: sql_text,
+        context: principal.context,
+        role: principal.role,
+        actor: principal.actor,
+        acting_for: principal.acting_for,
+        why: why_text || env["HTTP_X_SQLQL_WHY"],
+        request_id: request_id
+      )
+
+      queue = Thread::Queue.new
+      result = @live_query_manager.subscribe(request) do |update|
+        queue << update unless queue.closed?
+      end
+
+      unless result.ok?
+        return json_response(result.status, { "error" => result.error }, { "x-request-id" => request_id })
+      end
+
+      body = HeartbeatStreamBody.new(
+        live_query_manager: @live_query_manager,
+        subscription: result.subscription,
+        queue: queue,
+        registry: @stream_registry,
+        heartbeat_seconds: @sse_heartbeat_seconds,
+        max_events: @sse_max_events
+      )
+
+      [
+        200,
+        {
+          "content-type" => SQLQL::Adapters::Rack::SSE::CONTENT_TYPE_SSE,
+          "cache-control" => "no-cache",
+          "x-accel-buffering" => "no",
+          "x-request-id" => request_id
+        },
+        body
+      ]
+    end
+
+    def read_rack_body(env)
+      input = env["rack.input"]
+      return "" if input.nil?
+
+      input.rewind if input.respond_to?(:rewind)
+      input.read.to_s
+    end
+
+    # Strip a single trailing semicolon so PostgreSQL CTE subqueries
+    # (`SELECT * FROM (<sql>) __sqlql_user_query LIMIT ...`) never raise a syntax error.
+    # Multi-statement SQL (e.g. `SELECT 1; SELECT 2;`) still retains its inner `;` and is rejected by SQLQL AST validator.
+    def normalize_query_payload(raw_body, content_type)
+      if content_type.downcase.include?("application/json")
+        parsed = JSON.parse(raw_body)
+        if parsed.is_a?(Hash) && parsed["sql"].is_a?(String)
+          cleaned = strip_trailing_semicolon(parsed["sql"])
+          parsed["sql"] = cleaned
+          return [JSON.generate(parsed), cleaned, parsed["why"]]
+        end
+        [raw_body, nil, nil]
+      else
+        cleaned = strip_trailing_semicolon(raw_body)
+        [cleaned, cleaned, nil]
+      end
+    rescue JSON::ParserError
+      [raw_body, nil, nil]
+    end
+
+    def strip_trailing_semicolon(sql)
+      sql.to_s.sub(/;\s*\z/, "")
+    end
+
     def json_response(status, payload, extra_headers = {})
       headers = { "content-type" => "application/json; charset=utf-8" }.merge(extra_headers)
       [status, headers, [JSON.generate(payload)]]
+    end
+
+    def log_request(env, status, elapsed_ms, body)
+      return if @logger.nil?
+
+      entry = {
+        level: status >= 500 ? "error" : (status >= 400 ? "warn" : "info"),
+        method: env["REQUEST_METHOD"],
+        path: env["PATH_INFO"],
+        status: status,
+        duration_ms: elapsed_ms
+      }
+      if status >= 400 && body.is_a?(Array) && body.first.is_a?(String)
+        entry[:detail] = body.first[0, 240]
+      end
+      log_line(entry)
+    end
+
+    def log_line(entry)
+      return if @logger.nil?
+
+      @logger.puts(JSON.generate(entry))
+    rescue StandardError
+      nil
     end
 
     def start_cdc_listener!(cdc_url)
@@ -192,7 +415,7 @@ module SakeCellar
           @live_query_manager.handle_change(event)
         end
       rescue StandardError => e
-        warn "[sake-cellar] CDC listener stopped: #{e.class}: #{e.message}"
+        log_line({ level: "error", component: "cdc", error: "#{e.class}: #{e.message}" })
       end
     end
   end

@@ -358,4 +358,51 @@ class PostgresE2ETest < Test::Unit::TestCase
     assert_include(text, "cellar_summary")
     assert_not_include(text, "private_notes")
   end
+
+  def test_trailing_semicolon_allowed_while_multi_statement_rejected
+    status, _, body = rack_call(
+      method: "POST",
+      path: "/sqlql",
+      headers: json_headers,
+      body: JSON.generate({ sql: "SELECT id, name FROM sake_bottles ORDER BY id LIMIT 2;" })
+    )
+    assert_equal(200, status, body)
+    assert_equal(2, JSON.parse(body).length)
+
+    status, _, body = rack_call(
+      method: "POST",
+      path: "/sqlql",
+      headers: json_headers,
+      body: JSON.generate({ sql: "SELECT id FROM sake_bottles; SELECT id FROM tasting_logs;" })
+    )
+    assert_equal(400, status, body)
+  end
+
+  def test_live_sse_heartbeat_and_clean_shutdown_close
+    status, headers, body = @app.call({
+      "REQUEST_METHOD" => "POST",
+      "PATH_INFO" => "/sqlql",
+      "QUERY_STRING" => "",
+      "CONTENT_TYPE" => "application/json",
+      "rack.input" => StringIO.new(JSON.generate({ sql: "SELECT id FROM sake_bottles ORDER BY id LIMIT 1 EMIT CHANGES;" }))
+    })
+    assert_equal(200, status)
+    assert_include(headers["content-type"], "text/event-stream")
+    assert_equal(1, @app.stream_registry.count)
+
+    chunks = []
+    reader_thread = Thread.new do
+      body.each { |chunk| chunks << chunk }
+    end
+
+    # Wait briefly for initial snapshot, then trigger close_all
+    deadline = Time.now + 2
+    sleep 0.02 until !chunks.empty? || Time.now > deadline
+    assert_equal(1, chunks.length)
+    assert_include(chunks.first, "event: snapshot")
+
+    @app.stream_registry.close_all
+    assert_not_nil(reader_thread.join(2), "SSE stream must exit promptly on close_all")
+    assert_equal(0, @app.stream_registry.count)
+  end
 end

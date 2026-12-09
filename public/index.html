@@ -66,13 +66,13 @@
         <button id="btn-close-console" class="icon-btn" type="button" aria-label="閉じる">✕</button>
       </div>
       <div class="console-presets">
-        <button type="button" class="chip preset-btn" data-sql="SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id;">全ボトル基本情報</button>
-        <button type="button" class="chip preset-btn" data-sql="SELECT brewery, COUNT(*) AS bottles, SUM(volume_ml) AS total_ml FROM sake_bottles WHERE status <> 'empty' GROUP BY brewery ORDER BY bottles DESC, brewery;">蔵元別集計</button>
-        <button type="button" class="chip preset-btn" data-sql="SELECT name, brewery, brew_year, smv, serving_temp FROM sake_bottles WHERE smv >= 8 ORDER BY smv DESC;">辛口・燗向き（+8以上）</button>
-        <button type="button" class="chip preset-btn" data-sql="SELECT * FROM cellar_summary;">VirtualCTE: cellar_summary</button>
-        <button type="button" class="chip preset-btn" data-sql="SELECT id, name, private_notes, purchase_price_jpy FROM sake_bottles;">非公開カラム権限テスト</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id">全ボトル基本情報</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT brewery, COUNT(*) AS bottles, SUM(volume_ml) AS total_ml FROM sake_bottles WHERE status <> 'empty' GROUP BY brewery ORDER BY bottles DESC, brewery">蔵元別集計</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT name, brewery, brew_year, smv, serving_temp FROM sake_bottles WHERE smv >= 8 ORDER BY smv DESC">辛口・燗向き（+8以上）</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT * FROM cellar_summary">VirtualCTE: cellar_summary</button>
+        <button type="button" class="chip preset-btn" data-sql="SELECT id, name, private_notes, purchase_price_jpy FROM sake_bottles">非公開カラム権限テスト</button>
       </div>
-      <textarea id="sql-input" class="sql-textarea" rows="4" spellcheck="false">SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id;</textarea>
+      <textarea id="sql-input" class="sql-textarea" rows="4" spellcheck="false">SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id</textarea>
       <div class="console-footer">
         <button id="btn-run-sql" class="btn btn-primary" type="button">クエリ実行 (POST /sqlql)</button>
         <span id="sql-status" class="muted"></span>

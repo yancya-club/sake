@@ -22,6 +22,8 @@ su - "$APP_USER" -c "
   SKIP_SEEDS=1 ./bin/setup
 "
 
+cp "${APP_DIR}/deploy/proxmox/sake-cellar.service" /etc/systemd/system/sake-cellar.service
+systemctl daemon-reload
 systemctl restart sake-cellar.service
 sleep 1
 curl -sf http://127.0.0.1:9292/healthz
