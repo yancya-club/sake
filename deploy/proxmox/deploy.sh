@@ -25,6 +25,12 @@ su - "$APP_USER" -c "
 cp "${APP_DIR}/deploy/proxmox/sake-cellar.service" /etc/systemd/system/sake-cellar.service
 systemctl daemon-reload
 systemctl restart sake-cellar.service
-sleep 1
-curl -sf http://127.0.0.1:9292/healthz
-echo ""
+for _ in $(seq 1 20); do
+  if curl -sf http://127.0.0.1:9292/healthz; then
+    echo ""
+    exit 0
+  fi
+  sleep 0.5
+done
+echo "ERROR: sake-cellar healthz did not become ready" >&2
+exit 1

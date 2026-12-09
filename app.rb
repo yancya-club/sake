@@ -35,9 +35,23 @@ SAKE_APP = SakeCellar::Application.new(
   logger: $stdout
 )
 
+shutdown_r, shutdown_w = IO.pipe
+Thread.new do
+  shutdown_r.read(1)
+  SAKE_APP.stream_registry.close_all
+rescue StandardError
+  nil
+ensure
+  shutdown_r.close unless shutdown_r.closed?
+end
+
 %w[INT TERM].each do |sig|
   prev = Signal.trap(sig) do
-    SAKE_APP.stream_registry.close_all
+    begin
+      shutdown_w.write_nonblock(".")
+    rescue StandardError
+      nil
+    end
     prev.call if prev.respond_to?(:call)
   end
 end
