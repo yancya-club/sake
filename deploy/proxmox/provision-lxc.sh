@@ -99,6 +99,7 @@ SQL
 CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION sqlql_migrator;
 GRANT USAGE ON SCHEMA public, app TO sqlql_reader, sqlql_app, sqlql_writer;
 GRANT CREATE ON SCHEMA public, app TO sqlql_migrator;
+GRANT CREATE ON SCHEMA app TO sqlql_writer;
 SQL
 
   cat > "$ENV_FILE" <<EOF

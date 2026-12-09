@@ -14,3 +14,4 @@ END $$;
 
 CREATE SCHEMA IF NOT EXISTS app;
 GRANT USAGE ON SCHEMA public, app TO sqlql_reader, sqlql_app, sqlql_writer;
+GRANT CREATE ON SCHEMA app TO sqlql_writer;
