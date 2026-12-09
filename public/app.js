@@ -24,7 +24,7 @@
   };
 
   const EVENT_LABELS = {
-    acquired: "入手",
+    acquired: "入庫",
     opened: "開栓",
     tasted: "テイスティング",
     finished: "飲み切り",
@@ -339,6 +339,7 @@
       ["保管場所", bottle.location],
       ["本数 / 残量", `${bottle.quantity}本 / ${bottle.remaining_pct}%`],
       ["おすすめの飲み方", bottle.serving_temp],
+      ["入庫日", bottle.acquired_on],
       ["開栓日 / 飲み切り日", [bottle.opened_on, bottle.finished_on].filter(Boolean).join(" → ") || null],
     ].filter(([, v]) => v !== null && v !== undefined && v !== "");
 

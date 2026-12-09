@@ -1,4 +1,4 @@
--- Initial cellar inventory seeded from basement sake photos (2026-12-06)
+-- Initial cellar inventory seeded from basement sake photos (stocked on 2026-12-07)
 -- Idempotent: safe to re-run via `psql "$DATABASE_URL" -f db/seeds.sql`
 
 INSERT INTO public.sake_bottles (
@@ -23,7 +23,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/homare-ikezuki-yamadanishiki-60-2025by-front.jpg',
   '/images/sake/homare-ikezuki-yamadanishiki-60-2025by-back.jpg',
   '秋限定純米酒。無濾過の状態で瓶詰めし、その後瓶火入れ。令和7年度醸造（2025BY）、令和8年9月製造。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'nanakanba-shikkoku-s',
@@ -41,7 +41,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/nanakanba-shikkoku-s-front.jpg',
   '/images/sake/nanakanba-shikkoku-s-back.jpg',
   '泡無酵母発祥之蔵。Nanakanba Junmai-ginjou "Shikkoku-S"。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'fusozuru-tokubetsu-junmai-2024by',
@@ -59,7 +59,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/fusozuru-tokubetsu-junmai-2024by-front.jpg',
   '/images/sake/fusozuru-tokubetsu-junmai-2024by-back.jpg',
   '槽造り。2024（令和6年）酒造年度。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'mukyu-tenon-amakumo-2024by',
@@ -77,7 +77,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/mukyu-tenon-amakumo-2024by-front.jpg',
   '/images/sake/mukyu-tenon-amakumo-2024by-back.jpg',
   '出雲杜氏 小島達也。令和6年度醸造、出荷年月 26.1月。「見えないけれど満ちている 触れないけど感じられる 天を穏やかにする天雲は あなたの心の情緒を包んでいる」',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'tamazakura-sakanishiki-30by',
@@ -95,7 +95,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/tamazakura-sakanishiki-30by-front.jpg',
   '/images/sake/tamazakura-sakanishiki-30by-back.jpg',
   '杜氏 櫻尾尚平。30BY熟成酒。無濾過で熟成期間を設けているため琥珀色。60℃程度にお燗することで、常温では気付きにくい滋味の豊かさを楽しめる。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'jujiasahi-hiyaoroshi-gohyakumangoku-r7by',
@@ -113,7 +113,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/jujiasahi-hiyaoroshi-gohyakumangoku-r7by-front.jpg',
   '/images/sake/jujiasahi-hiyaoroshi-gohyakumangoku-r7by-back.jpg',
   '季節・数量限定品（辛口）。春に搾ったお酒を火入れし、夏の間、蔵でゆっくり熟成させたひやおろし。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'jujiasahi-kimoto-kairyo-omachi-70-r4by',
@@ -131,7 +131,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/jujiasahi-kimoto-kairyo-omachi-70-r4by-front.jpg',
   '/images/sake/jujiasahi-kimoto-kairyo-omachi-70-r4by-back.jpg',
   '加水火入。微生物の力をかり、天然の乳酸で酒母を育てる生酛造り。タンク貯蔵で程よく味がのったものを加水調整。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'jujiasahi-wannyan-junmai',
@@ -149,7 +149,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/jujiasahi-wannyan-junmai-front.jpg',
   '/images/sake/jujiasahi-wannyan-junmai-back.jpg',
   '犬をイメージした素直な純米酒と、猫をイメージした幅や遊びのある純米酒のブレンド。売上の一部はアニマルレスキュードリームロードへ寄付。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'jujiasahi-kagamigusa-80-r1by',
@@ -167,7 +167,7 @@ INSERT INTO public.sake_bottles (
   '/images/sake/jujiasahi-kagamigusa-80-r1by-front.jpg',
   '/images/sake/jujiasahi-kagamigusa-80-r1by-back.jpg',
   'R1BY（2019BY）仕込31 火入原酒。アルコール分19%の長期熟成原酒（日本酒度はラベル継ぎ目により+10台）。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 ),
 (
   'jujiasahi-oro-mihata-genkimai-30by',
@@ -185,12 +185,12 @@ INSERT INTO public.sake_bottles (
   '/images/sake/jujiasahi-oro-mihata-genkimai-30by-front.jpg',
   '/images/sake/jujiasahi-oro-mihata-genkimai-30by-back.jpg',
   'H30BY仕込23号、加水火入。出雲市佐田町大呂御幡地区で育てられた農薬不使用の改良雄町で仕込む生酛熟成酒。',
-  DATE '2026-12-06'
+  DATE '2026-12-07'
 )
 ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO public.tasting_logs (bottle_id, event_type, comment, logged_on)
-SELECT b.id, 'acquired', '地下セラー棚卸し・写真から初期登録', DATE '2026-12-06'
+SELECT b.id, 'acquired', '地下セラー入庫・初期登録', DATE '2026-12-07'
 FROM public.sake_bottles b
 WHERE NOT EXISTS (
   SELECT 1 FROM public.tasting_logs l
