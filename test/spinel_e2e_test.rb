@@ -5,6 +5,7 @@ require "fileutils"
 require "json"
 require "net/http"
 require "open3"
+require "openssl"
 require "socket"
 require "tmpdir"
 
@@ -286,5 +287,38 @@ class SpinelE2ETest < Test::Unit::TestCase
     assert_equal([{ "remaining_pct" => 70 }], data["rows"])
   ensure
     reader&.kill
+  end
+  def test_cloudflare_access_jwt
+    key = OpenSSL::PKey::RSA.new(2048)
+    b64 = ->(bytes) { [bytes].pack("m0").tr("+/", "-_").delete("=") }
+    jwt = lambda do |signer, claims|
+      header = b64.(JSON.generate({ "alg" => "RS256", "kid" => "kid-1" }))
+      payload = b64.(JSON.generate({
+        "sub" => "user-1", "exp" => Time.now.to_i + 300, "iss" => "https://example.cloudflareaccess.com",
+        "aud" => ["sake-aud"], "email" => "owner@example.com"
+      }.merge(claims)))
+      "#{header}.#{payload}.#{b64.(signer.sign(OpenSSL::Digest::SHA256.new, "#{header}.#{payload}"))}"
+    end
+
+    Dir.mktmpdir do |dir|
+      jwks_file = File.join(dir, "jwks.json")
+      File.write(jwks_file, JSON.generate({ "keys" => [{
+        "kty" => "RSA", "kid" => "kid-1", "alg" => "RS256",
+        "n" => b64.(key.n.to_s(2)), "e" => b64.(key.e.to_s(2))
+      }] }))
+      out = self.class.run!(
+        "build/xpin/fluxpinel", "test/support/spinel_access_jwt.rb", jwks_file,
+        jwt.(key, {}),
+        jwt.(key, { "email" => "other@example.com" }),
+        jwt.(key, { "aud" => ["other-aud"] }),
+        jwt.(key, { "exp" => Time.now.to_i - 3600 }),
+        jwt.(OpenSSL::PKey::RSA.new(2048), {}),
+        env: { "SPINEL_WORKERS" => "1" }
+      )
+      assert_equal(
+        ["admin owner@example.com cloudflare_access"] + ["anonymous anonymous anonymous"] * 4,
+        out.lines.map(&:strip)
+      )
+    end
   end
 end

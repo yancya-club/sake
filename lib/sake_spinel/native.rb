@@ -37,6 +37,9 @@ module SakeSpinel
     #   with the types written out.
     # - The arguments of a command as they come out of JSON: a Hash with
     #   String keys and values of any type. `witness_args` makes one.
+    # - The claims of a verified JWT and the claims a trust rule matches
+    #   (Cloudflare Access): Hashes with String keys too. `witness_claims`
+    #   makes them.
     #: (SQLQL::Core::Engine, SQLQL::Core::CommandRequest) -> SQLQL::Core::CommandResponse
     def self.run_command(engine, request)
       engine.execute_command(request)
@@ -48,6 +51,18 @@ module SakeSpinel
         name: "witness", args: args, context: { user: "x" }, role: "admin", actor: "x",
         why: "x", request_id: "x", confirmation_token: "x"
       )
+    end
+
+    def self.witness_claims
+      rule = SQLQL::Core::TrustRule.new(
+        issuer: "x", audience: "x", role: "x", match: { "email" => ["x"], "sub" => "x" },
+        actor_claim: "email", auth_method: :cloudflare_access
+      )
+      payload = { "iss" => "x", "aud" => ["x"], "exp" => 1, "ratio" => 1.5, "flag" => true, "none" => nil }
+      claims = SQLQL::Core::VerifiedClaims.new(
+        issuer: "x", subject: "x", audience: payload["aud"], claims: payload, expires_at: payload["exp"]
+      )
+      SQLQL::Core::TrustPolicy.new(rules: [rule]).resolve(claims)
     end
   end
 end

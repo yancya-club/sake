@@ -8,23 +8,18 @@ module SakeCellar
   # Authenticates admin requests via timing-safe Bearer token or Cloudflare Access OIDC JWT.
   # Requests without credentials fall back to SQLQL::Core::Principal.anonymous (read-only).
   class Authenticator
-    def self.from_env(env = ENV)
+    # jwks_fetcher: a callable that takes the JWKS URL and returns the parsed JWKS.
+    # Without one the verifier of SQLQL fetches the URL with Net::HTTP.
+    def self.from_env(env = ENV, jwks_fetcher: nil)
       admin_token = non_empty(env["SAKE_ADMIN_TOKEN"])
       admin_actor = non_empty(env["SAKE_ADMIN_ACTOR"]) || "yancya"
       oidc_verifier = nil
-      trust_policy = nil
 
       cf_domain = non_empty(env["CF_ACCESS_TEAM_DOMAIN"])
       cf_aud = non_empty(env["CF_ACCESS_AUD"])
       if cf_domain && cf_aud
         issuer = cf_domain.start_with?("https://") ? cf_domain.chomp("/") : "https://#{cf_domain.chomp('/')}"
         jwks_url = "#{issuer}/cdn-cgi/access/certs"
-        oidc_verifier = SQLQL::Adapters::Auth::OIDCVerifier.new(
-          jwks_url: jwks_url,
-          expected_issuer: issuer,
-          expected_audience: cf_aud
-        )
-
         admin_emails = (env["SAKE_ADMIN_EMAILS"] || "").split(",").map(&:strip).reject(&:empty?)
         match_rules = admin_emails.empty? ? {} : { "email" => admin_emails }
         trust_policy = SQLQL::Core::TrustPolicy.new(
@@ -39,13 +34,18 @@ module SakeCellar
             )
           ]
         )
+        # The verifier checks signature and timestamps; issuer, audience and email are matched by the trust rule.
+        oidc_verifier = SQLQL::Adapters::Auth::OIDCVerifier.new(
+          trust_policy: trust_policy,
+          jwks_uri: jwks_fetcher.nil? ? jwks_url : nil,
+          jwks_provider: jwks_fetcher.nil? ? nil : -> { jwks_fetcher.call(jwks_url) }
+        )
       end
 
       new(
         admin_token: admin_token,
         admin_actor: admin_actor,
-        oidc_verifier: oidc_verifier,
-        trust_policy: trust_policy
+        oidc_verifier: oidc_verifier
       )
     end
 
@@ -56,11 +56,10 @@ module SakeCellar
       trimmed.empty? ? nil : trimmed
     end
 
-    def initialize(admin_token: nil, admin_actor: "yancya", oidc_verifier: nil, trust_policy: nil)
+    def initialize(admin_token: nil, admin_actor: "yancya", oidc_verifier: nil)
       @admin_token = self.class.non_empty(admin_token)
       @admin_actor = admin_actor
       @oidc_verifier = oidc_verifier
-      @trust_policy = trust_policy
     end
 
     def admin_configured?
@@ -105,10 +104,9 @@ module SakeCellar
     private
 
     def verify_oidc(jwt)
-      return nil if @oidc_verifier.nil? || @trust_policy.nil?
+      return nil if @oidc_verifier.nil?
 
-      claims = @oidc_verifier.verify(jwt)
-      @trust_policy.resolve(claims)
+      @oidc_verifier.verify(jwt)
     rescue StandardError
       nil
     end

@@ -3,7 +3,8 @@
 # The server of sake.yancya.club on Fluxpinel (Spinel AOT + interpreter).
 #   bin/spinel-build && bin/sake-spinel
 # It reads the environment of the CRuby server (app.rb): SQLQL_READ_URL,
-# SQLQL_WRITE_URL, SAKE_ADMIN_TOKEN, SAKE_ENABLE_CDC, HOST, PORT.
+# SQLQL_WRITE_URL, SAKE_ADMIN_TOKEN, SAKE_ENABLE_CDC, HOST, PORT,
+# CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, SAKE_ADMIN_EMAILS.
 
 unless RUBY_ENGINE == "spinel" && ENV["SPINEL_WORKERS"] == "1"
   abort "sake-spinel: start the server with bin/sake-spinel (Fluxpinel, SPINEL_WORKERS=1)"
@@ -14,6 +15,7 @@ $LOAD_PATH.unshift(File.join(root, "vendor/sqlql/lib"))
 
 require_relative "../lib/sake_spinel/application"
 require_relative "../lib/sake_spinel/http_server"
+require_relative "../lib/sake_spinel/oidc"
 
 read_url = ENV.fetch(
   "SQLQL_READ_URL",
@@ -33,7 +35,9 @@ app = SakeSpinel::Application.new(
   executor: SakeSpinel::Native.build_executor(
     read_url, write_url, Integer(ENV.fetch("SQLQL_STATEMENT_TIMEOUT_MS", "5000"))
   ),
-  authenticator: SakeCellar::Authenticator.from_env(ENV),
+  authenticator: SakeCellar::Authenticator.from_env(
+    ENV, jwks_fetcher: ->(url) { SakeSpinel::Oidc.fetch_jwks(url) }
+  ),
   root_dir: root,
   allowed_origins: allowed_origins,
   start_cdc: ENV.fetch("SAKE_ENABLE_CDC", "true").downcase != "false",
