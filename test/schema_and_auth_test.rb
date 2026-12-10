@@ -20,7 +20,7 @@ class SchemaAndAuthTest < Test::Unit::TestCase
   end
 
   def test_all_commands_require_admin_role
-    commands = SakeCellar::Schema.load_commands(
+    commands = SakeCellar::CommandLoader.load_commands(
       commands_dir: File.expand_path("../db/commands", __dir__)
     )
 

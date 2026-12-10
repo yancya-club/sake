@@ -1,0 +1,290 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "fileutils"
+require "json"
+require "net/http"
+require "open3"
+require "socket"
+require "tmpdir"
+
+# Builds the Fluxpinel binary (bin/spinel-build), starts it (bin/sake-spinel)
+# against a throwaway PostgreSQL cluster and drives it over HTTP.
+# Omitted without xpin: put it on PATH or name it with XPIN.
+class SpinelE2ETest < Test::Unit::TestCase
+  ROOT = File.expand_path("..", __dir__)
+  ADMIN_TOKEN = "spinel-e2e-admin-token"
+
+  class << self
+    attr_reader :base_uri, :server_log, :server_pid
+
+    def xpin
+      @xpin ||= begin
+        name = ENV.fetch("XPIN", "xpin")
+        out, st = Open3.capture2e("sh", "-c", "command -v #{name}")
+        st.success? ? out.strip : nil
+      end
+    end
+
+    def available?
+      ENV["SAKE_SKIP_SPINEL_E2E"] != "1" && !xpin.nil?
+    end
+
+    def run!(*cmd, env: {})
+      out, st = Open3.capture2e(env, *cmd, chdir: ROOT)
+      raise "#{cmd.join(' ')} failed:\n#{out}" unless st.success?
+
+      out
+    end
+
+    def startup
+      return unless available?
+
+      # A Unix socket path has a short limit, so the cluster is under /tmp.
+      @tmp_dir = Dir.mktmpdir("sake-sp-", "/tmp")
+      sock_dir = run!("ruby", "script/dev_pg.rb", "start", @tmp_dir).lines.last.strip
+      run!("bin/spinel-build", env: { "XPIN" => xpin })
+
+      port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
+      @base_uri = URI("http://127.0.0.1:#{port}")
+      @server_log = File.join(@tmp_dir, "server.log")
+      @server_pid = Process.spawn(
+        {
+          "SQLQL_READ_URL" => "postgres://sqlql_reader@/sake_test?host=#{sock_dir}",
+          "SQLQL_WRITE_URL" => "postgres://sqlql_app@/sake_test?host=#{sock_dir}",
+          "SAKE_ADMIN_TOKEN" => ADMIN_TOKEN,
+          "PORT" => port.to_s
+        },
+        "bin/sake-spinel", chdir: ROOT, out: @server_log, err: @server_log
+      )
+      wait_until_healthy
+    end
+
+    def wait_until_healthy
+      50.times do
+        return if Net::HTTP.get_response(@base_uri + "/healthz").code == "200"
+      rescue SystemCallError
+        sleep 0.2
+      end
+      raise "sake-spinel did not start:\n#{File.read(@server_log)}"
+    end
+
+    def shutdown
+      return if @tmp_dir.nil?
+
+      unless @server_pid.nil?
+        begin
+          Process.kill("TERM", @server_pid)
+          Process.wait(@server_pid)
+        rescue SystemCallError
+          nil
+        end
+      end
+      Open3.capture2e("ruby", "script/dev_pg.rb", "stop", @tmp_dir, chdir: ROOT)
+      FileUtils.rm_rf(@tmp_dir)
+    end
+  end
+
+  def setup
+    omit("Requires xpin (Fluxpinel); set XPIN or put xpin on PATH") unless self.class.available?
+  end
+
+  def request(method, path, body: nil, headers: {}, admin: false)
+    uri = self.class.base_uri + path
+    req = Net::HTTP.const_get(method.capitalize).new(uri)
+    headers.each { |k, v| req[k] = v }
+    req["authorization"] = "Bearer #{ADMIN_TOKEN}" if admin
+    unless body.nil?
+      req["content-type"] ||= "application/json"
+      req.body = body.is_a?(String) ? body : JSON.generate(body)
+    end
+    Net::HTTP.start(uri.host, uri.port) { |http| http.request(req) }
+  end
+
+  def query(sql, admin: false)
+    res = request("post", "/sqlql", body: { sql: sql, why: "spinel e2e" }, admin: admin)
+    [res.code.to_i, JSON.parse(res.body)]
+  end
+
+  def command(name, args, admin: true, token: nil)
+    body = { args: args, why: "spinel e2e" }
+    body[:confirmation_token] = token unless token.nil?
+    res = request("post", "/sqlql/commands/#{name}", body: body, admin: admin)
+    [res.code.to_i, JSON.parse(res.body)]
+  end
+
+  def test_runs_on_fluxpinel_with_the_native_part
+    log = File.read(self.class.server_log)
+    assert_match(/sake-spinel \(spinel /, log)
+  end
+
+  def test_reads_through_libpg_query_and_libpq
+    status, rows = query("SELECT * FROM cellar_summary")
+    assert_equal(200, status)
+    # 10 seeded bottles; test_delete_needs_the_confirmation_token removes one.
+    assert_includes([9, 10], rows[0]["total_bottles"])
+    assert_equal(6, rows[0]["brewery_count"])
+
+    status, rows = query("SELECT b.name FROM sake_bottles b WHERE b.id = 2;")
+    assert_equal(200, status)
+    assert_equal([{ "name" => "七冠馬 純米吟醸 漆黒のS" }], rows)
+  end
+
+  def test_label_policy_and_validator_reject_as_on_cruby
+    status, body = query("SELECT private_notes FROM sake_bottles")
+    assert_equal(403, status)
+    assert_match(/private_notes \(confidential\)/, body["error"])
+
+    status, = query("SELECT id, private_notes FROM sake_bottles LIMIT 1", admin: true)
+    assert_equal(200, status)
+
+    {
+      "SELECT 1; SELECT 2" => /multiple statements/,
+      "DELETE FROM sake_bottles" => /only SELECT/,
+      "SELECT * FROM pg_user" => /table not allowed: pg_user/,
+      "WITH d AS (DELETE FROM sake_bottles RETURNING *) SELECT * FROM d" => /./,
+      "SELEC" => /parse error/
+    }.each do |sql, message|
+      status, body = query(sql)
+      assert_equal(400, status, sql)
+      assert_match(message, body["error"], sql)
+    end
+  end
+
+  def test_auth_status
+    assert_equal("anonymous", JSON.parse(request("get", "/auth/status").body)["role"])
+    assert_equal("admin", JSON.parse(request("get", "/auth/status", admin: true).body)["role"])
+    assert_equal("401", request("get", "/auth/status", headers: { "authorization" => "Bearer wrong" }).code)
+  end
+
+  def test_static_files
+    res = request("get", "/")
+    assert_equal("200", res.code)
+    assert_equal("text/html; charset=utf-8", res["content-type"])
+    assert_equal(File.binread(File.join(ROOT, "public/index.html")), res.body)
+
+    res = request("get", "/images/sake/homare-ikezuki-yamadanishiki-60-2025by-front.jpg")
+    assert_equal("200", res.code)
+    assert_equal("image/jpeg", res["content-type"])
+    assert_equal("public, max-age=86400", res["cache-control"])
+    assert_equal(File.size(File.join(ROOT, "public/images/sake/homare-ikezuki-yamadanishiki-60-2025by-front.jpg")), res.body.bytesize)
+
+    res = request("get", "/app.js", headers: { "if-modified-since" => request("head", "/app.js")["last-modified"] })
+    assert_equal("304", res.code)
+
+    assert_equal("404", request("get", "/nope.txt").code)
+    assert_equal("405", request("post", "/styles.css", body: "x").code)
+  end
+
+  def test_static_files_stay_inside_public
+    ["/../Gemfile", "/images/../../Gemfile", "/%2e%2e/Gemfile", "/..%2fGemfile"].each do |path|
+      TCPSocket.open(self.class.base_uri.host, self.class.base_uri.port) do |sock|
+        sock.write("GET #{path} HTTP/1.1\r\nhost: x\r\n\r\n")
+        assert_match(%r{\AHTTP/1.1 404 }, sock.gets, path)
+      end
+    end
+  end
+
+  def test_malformed_requests_get_an_error_and_the_server_stays_up
+    {
+      "GARBAGE\r\n\r\n" => "400",
+      "POST /sqlql HTTP/1.1\r\ncontent-length: 99999999\r\n\r\n" => "413",
+      "POST /sqlql HTTP/1.1\r\ncontent-length: abc\r\n\r\n" => "400",
+      "POST /sqlql HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n" => "400"
+    }.each do |raw, status|
+      TCPSocket.open(self.class.base_uri.host, self.class.base_uri.port) do |sock|
+        sock.write(raw)
+        assert_equal(status, sock.gets.to_s.split(" ")[1], raw)
+      end
+    end
+    assert_equal("400", request("post", "/sqlql", body: "{not json").code)
+    assert_equal("200", request("get", "/healthz").code)
+  end
+
+  def test_commands_write_through_libpq_with_bound_parameters
+    status, body = command("open_sake_bottle", { bottle_id: 3 }, admin: false)
+    assert_equal(403, status)
+    assert_match(/not authorized/, body["error"])
+
+    status, body = command("open_sake_bottle", { bottle_id: 3, comment: "it's 開栓; DROP TABLE x --", temperature: "ぬる燗" })
+    assert_equal(200, status, body.inspect)
+    assert_equal("opened", JSON.parse(body["result"][0]["cmd_open_sake_bottle"])["status"])
+
+    _, rows = query("SELECT status, remaining_pct, tasting_notes FROM sake_bottles WHERE id = 3")
+    assert_equal([{ "status" => "opened", "remaining_pct" => 90, "tasting_notes" => "it's 開栓; DROP TABLE x --" }], rows)
+
+    # A guard of the PL/pgSQL function (SQLSTATE P00xx) reaches the caller.
+    status, body = command("open_sake_bottle", { bottle_id: 99_999 })
+    assert_equal(400, status)
+    assert_equal("指定されたボトルが見つかりません", body["error"])
+
+    status, body = command("open_sake_bottle", { bottle_id: "abc" })
+    assert_equal(400, status)
+    assert_match(/invalid type for argument 'bottle_id'/, body["error"])
+
+    assert_equal(404, command("no_such_command", {})[0])
+  end
+
+  def test_delete_needs_the_confirmation_token
+    status, body = command("delete_sake_bottle", { bottle_id: 8 })
+    assert_equal(202, status, body.inspect)
+    assert_true(body["confirmation_required"])
+    assert_equal([{ "n" => 1 }], query("SELECT count(*)::int AS n FROM sake_bottles WHERE id = 8")[1])
+
+    status, body = command("delete_sake_bottle", { bottle_id: 8 }, token: body["confirmation_token"])
+    assert_equal(200, status, body.inspect)
+    assert_equal([{ "n" => 0 }], query("SELECT count(*)::int AS n FROM sake_bottles WHERE id = 8")[1])
+  end
+
+  def test_mcp
+    res = request("post", "/mcp", body: { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    assert_equal(%w[describe_schema query run_command], JSON.parse(res.body)["result"]["tools"].map { |t| t["name"] })
+
+    res = request("post", "/mcp", body: {
+      jsonrpc: "2.0", id: 2, method: "tools/call",
+      params: { name: "query", arguments: { sql: "SELECT count(*)::int AS n FROM tasting_logs WHERE id < 0", why: "spinel e2e" } }
+    })
+    result = JSON.parse(res.body)["result"]
+    assert_false(result["isError"])
+    assert_equal([{ "n" => 0 }], JSON.parse(result["content"][0]["text"])["rows"])
+
+    res = request("post", "/mcp", body: {
+      jsonrpc: "2.0", id: 3, method: "tools/call",
+      params: { name: "query", arguments: { sql: "SELECT private_notes FROM sake_bottles", why: "spinel e2e" } }
+    })
+    assert_true(JSON.parse(res.body)["result"]["isError"])
+
+    assert_equal("405", request("get", "/mcp").code)
+  end
+
+  def test_live_query_streams_a_change_from_listen_notify
+    events = Thread::Queue.new
+    uri = self.class.base_uri + "/sqlql"
+    reader = Thread.new do
+      Net::HTTP.start(uri.host, uri.port) do |http|
+        req = Net::HTTP::Post.new(uri, "content-type" => "application/json")
+        req.body = JSON.generate({ sql: "SELECT remaining_pct FROM sake_bottles WHERE id = 5 EMIT CHANGES", why: "spinel e2e" })
+        http.request(req) do |res|
+          res.read_body do |chunk|
+            chunk.scan(/^event: (\w+)\ndata: (.*)$/) { |name, data| events << [name, JSON.parse(data)] }
+          end
+        end
+      end
+    rescue IOError, SystemCallError
+      nil
+    end
+
+    name, data = events.pop(timeout: 5)
+    assert_equal("snapshot", name)
+    assert_equal([{ "remaining_pct" => 100 }], data["rows"])
+
+    status, body = command("open_sake_bottle", { bottle_id: 5, remaining_pct: 70 })
+    assert_equal(200, status, body.inspect)
+
+    name, data = events.pop(timeout: 5)
+    assert_equal("update", name)
+    assert_equal([{ "remaining_pct" => 70 }], data["rows"])
+  ensure
+    reader&.kill
+  end
+end

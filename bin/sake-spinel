@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Starts the server on Fluxpinel. Build it first with bin/spinel-build.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# One OS worker: the threads of the server take turns, as under the GVL of
+# CRuby. With more workers the threads run in parallel, and the interpreter
+# part of the server is not safe for that (see docs/spinel.md).
+export SPINEL_WORKERS=1
+
+exec build/xpin/fluxpinel bin/sake-spinel.rb "$@"
