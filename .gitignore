@@ -11,4 +11,5 @@ infra/**/terraform.tfvars
 .wrangler/
 node_modules/
 /vendor/sqlql
+/vendor/libpg_query
 /build/

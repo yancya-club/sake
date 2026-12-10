@@ -8,7 +8,14 @@ module SakeSpinel
   # value, so a small C adapter turns it into one C string: the JSON parse tree,
   # or "!" followed by the parser's error message.
   module LibPgQuery
-    ffi_lib ["/opt/homebrew/opt/libpg_query/lib/libpg_query.dylib", "/usr/local/lib/libpg_query.so", "pg_query"]
+    # The first one that is there: the build of bin/build-libpg-query, the
+    # Homebrew package, a system install.
+    ffi_lib [
+      File.expand_path("../../vendor/libpg_query/libpg_query.a", __dir__),
+      "/opt/homebrew/opt/libpg_query/lib/libpg_query.dylib",
+      "/usr/local/lib/libpg_query.so",
+      "pg_query"
+    ]
     ffi_source <<~C
       /* The declarations of pg_query.h that the adapter uses, so the build
          needs the library and no header search path. */
