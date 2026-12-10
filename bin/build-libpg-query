@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds libpg_query from source into vendor/libpg_query/libpg_query.a, which
 # the Fluxpinel build links first when it is there (pg_query_parser.rb).
-# For a machine with no libpg_query package, as Debian has none.
+# For a machine with no package of a libpg_query for PostgreSQL 18.
 # Needs git, make and a C compiler. The compile takes a few minutes.
 set -euo pipefail
 

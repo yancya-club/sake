@@ -8,15 +8,37 @@ Fluxpinel は、Spinel が事前コンパイルしたネイティブコードと
 
 `xpin`（`matz/spinel` の `fluxpinel/` をビルドしたもの）、libpq、libpg_query、C コンパイラが必要です。
 macOS では `brew install libpg_query` で libpg_query が入ります。
+PostgreSQL 18 対応の libpg_query がパッケージで入らない環境では、`bin/build-libpg-query` がソースから `vendor/libpg_query/libpg_query.a` を作り、ビルドはこのファイルを優先して静的にリンクします。
 
 ```sh
 XPIN=~/.ghq/github.com/matz/spinel/fluxpinel/build/xpin bin/spinel-build
 SQLQL_READ_URL=... SQLQL_WRITE_URL=... SAKE_ADMIN_TOKEN=... bin/sake-spinel
 ```
 
-環境変数は CRuby 構成と共通です（`SQLQL_READ_URL`、`SQLQL_WRITE_URL`、`SAKE_ADMIN_TOKEN`、`SAKE_ENABLE_CDC`、`HOST`、`PORT`）。
+環境変数は CRuby 構成と共通です（`SQLQL_READ_URL`、`SQLQL_WRITE_URL`、`SAKE_ADMIN_TOKEN`、`SAKE_ENABLE_CDC`、`HOST`、`PORT`、`CF_ACCESS_TEAM_DOMAIN`、`CF_ACCESS_AUD`、`SAKE_ADMIN_EMAILS`）。
+Fluxpinel 構成だけが読む変数は `SAKE_HTTP_READ_TIMEOUT` です。
+リクエストのヘッダ全体を受け取るまでの秒数で、ボディにも同じ秒数を別に与えます（既定値は 15）。
 `XPIN=... bundle exec rake` を実行すると、`test/spinel_e2e_test.rb` がバイナリをビルドし、使い捨ての PostgreSQL に対して HTTP 越しに検証します。
 `xpin` が見つからない環境では、このテストは omit されます。
+
+### Linux でのビルド
+
+Ubuntu 24.04（LXC 107、x86_64）で、ビルドと E2E テストの通過を確認しています。
+`gcc`、`make`、`git`、`curl`、`libffi-dev`、`libssl-dev`、`libpq-dev`、`zlib1g-dev`、Ruby、PostgreSQL 18 が入っている前提です。
+
+```sh
+git clone https://github.com/matz/spinel && cd spinel && git checkout c37cf0644
+cd fluxpinel && LC_ALL=C.UTF-8 make deps SPINEL_JOBS=1 && LC_ALL=C.UTF-8 make
+cd /path/to/sake
+bin/build-libpg-query
+XPIN=/path/to/spinel/fluxpinel/build/xpin bin/spinel-build
+```
+
+`LC_ALL=C.UTF-8` は、UTF-8 のロケールが設定されていない環境で必要です。
+指定しないと、`fluxpinel/tools/fetch_libs.rb` が spinel の `Makefile` を読むところで `invalid byte sequence in US-ASCII` になります。
+2 vCPU、メモリ 2 GB の LXC で、二つを同時に 1 並列ずつでビルドして、spinel と Fluxpinel に 15 分ほど、libpg_query に 10 分ほどかかりました。
+できたバイナリが実行時に必要とする共有ライブラリは、libpq、libssl、libffi です。
+Cloudflare Access のログインを使う場合は、JWKS の取得に `curl` コマンドも使います。
 
 ## ネイティブ部分とインタプリタ部分の境界
 
@@ -28,6 +50,7 @@ SQLQL_READ_URL=... SQLQL_WRITE_URL=... SAKE_ADMIN_TOKEN=... bin/sake-spinel
 | `lib/sake_cellar/schema.rb` | ネイティブ | テーブル定義、`LabelPolicy`、`cellar_summary` |
 | `lib/sake_spinel/pg_query_parser.rb` | ネイティブ | libpg_query の FFI と、JSON 構文木から SQLQL の型付きノードへの変換 |
 | `lib/sake_spinel/pg_executor.rb` | ネイティブ | libpq の FFI、読み取り実行、バインド変数つきのコマンド実行、`LISTEN` |
+| `lib/sake_spinel/oidc.rb`、`jwks_fetcher.rb` | インタプリタ | Cloudflare Access の JWT 検証に必要な差し替え（JWKS の取得と RSA 鍵の組み立て） |
 | `lib/sake_spinel/http_server.rb`、`static_files.rb` | インタプリタ | HTTP/1.1 サーバと静的ファイル配信（Puma と `Rack::Files` の代役） |
 | `lib/sake_cellar/application.rb` | インタプリタ | ルーティング、認証、SSE、ログ（CRuby 構成と同じソース） |
 | SQLQL の Rack アダプタと MCP サーバ | インタプリタ | `vendor/sqlql` のソースをそのまま実行 |
@@ -46,17 +69,22 @@ C 拡張の gem（`pg`、`pg_query`、`puma`、`google-protobuf`）は Fluxpinel
 | Fluxpinel（`SPINEL_WORKERS=1`） | 約 3500 req/s | 約 59 MB |
 
 Fluxpinel 構成のほうが遅いのは、HTTP の読み書きとルーティングをインタプリタが実行しており、そのインタプリタが CRuby より遅いためです。
+この数値は、libpq の呼び出しを `offload: true` にする前の計測です。
+`offload: true` にしたあとは測り直していません。
 このサイトの負荷では、性能上の利点はありません。
 
 ## 制限と回避策
 
 spinel `c37cf0644`（2026-12-10）で確認した挙動です。
 
-- **ワーカーは 1 本に固定**：`SPINEL_WORKERS` を 2 以上にすると、並列リクエスト中に `sp_StringIO_read` で SIGSEGV になりました。`bin/sake-spinel` が `SPINEL_WORKERS=1` を設定し、`bin/sake-spinel.rb` はそれ以外の値での起動を拒否します。
+- **ワーカーは 1 本に固定**：`SPINEL_WORKERS` を 2 以上にすると、並列リクエスト中に `sp_StringIO_read` で SIGSEGV になりました。`bin/sake-spinel` が `SPINEL_WORKERS=1` を設定し、`bin/sake-spinel.rb` はそれ以外の値での起動を拒否します。ワーカーが 1 本でも、PostgreSQL の応答を待つ libpq の呼び出し（`PQconnectdb`、`PQexec`、`PQexecParams`）は `offload: true` で別の OS スレッドに逃がしているので、遅いクエリの実行中もほかのリクエストに応答します。
 - **ネイティブ部分のモジュールが持つ定数は、インタプリタのメソッド内からレキシカルスコープ経由で見えない**：`module SQLQL; module Adapters` の中で `Core::Engine` と書いた SQLQL のアダプタが `NameError` になります。`lib/sake_spinel/fluxpinel_compat.rb` が `SQLQL::Adapters::Core` という別名を置いて回避しています。
 - **ネイティブ部分が例外クラスを定義していると、インタプリタ側で例外クラスを定義できず、`raise RuntimeError, "..."` の形でも送出できない**：前者はプロセスごと異常終了し、後者は `TypeError` になります。`raise "..."` と、ランタイムが送出する例外の `rescue` は動きます。HTTP サーバは、リクエストの拒否を `catch` と `throw` で実装しています。同じ理由で `require "time"` も失敗します。
 - **`vendor/sqlql` はシンボリックリンクにできない**：Fluxpinel はプロジェクト内に実体のあるファイルだけをネイティブ部分として扱います。リンクにすると、インタプリタが同じファイルをもう一度読み込み、クラスが二重に定義されます。`bin/spinel-build` が `Gemfile.lock` のリビジョンの `lib` をコピーします。
 - **Spinel は引数の型を、コンパイル対象の呼び出しから推論する**：コマンド要求はインタプリタ側で組み立てるため、ネイティブ部分だけでは `Engine#execute_command` の引数が、同名メソッドを持つコマンドハンドラのキーワード引数（Hash）と推論されました。`SakeSpinel::Native.run_command` と `witness_args` が、型注釈つきの呼び出しを与えて推論を正しています。
 - **`xpin build` は `ffi_cflags` を C コンパイラに渡さない**：FFI の C 断片では、ヘッダを `#include` する代わりに、必要な宣言を直接書いています。
-- **Cloudflare Access の OIDC 検証は未検証**：アダプタの読み込みまでは確認しましたが、JWT の検証は動かしていません。Bearer トークン認証は E2E テストで検証しています。
-- **Linux（LXC 107）でのビルドは未検証**：libpg_query をソースからビルドして共有ライブラリを置く必要があります。
+- **`Net::HTTP` で接続を開けない**：`Net::HTTP.get_response` が `undefined method 'new' for class TCPSocket` で失敗します（`TCPSocket.new` を直接呼ぶと動きます）。Cloudflare Access の JWKS は、`SakeSpinel::JwksFetcher` が `curl` コマンドで取得します。
+- **`OpenSSL::PKey::RSA.new` が DER を読まない**：Spinel の `openssl` パッケージの `RSA.new` は、モジュラスと指数のバイト列を引数に取ります。SQLQL の `OIDCVerifier` は JWK から DER を組み立てて `RSA.new` に渡すので、`lib/sake_spinel/oidc.rb` が RSA 鍵の組み立てだけを `RSA.from_public_components` に差し替えています。ES256 の鍵は差し替えておらず、未検証です。
+- **JWT のクレームにも型の手がかりが必要**：`TrustRule` と `VerifiedClaims` が受け取る Hash は String キーですが、ネイティブ部分に呼び出しがないと Symbol キーの Hash と推論されます。`SakeSpinel::Native.witness_claims` が String キーの呼び出しを与えています。
+- **Cloudflare Access のログインは、実際の Cloudflare とは未検証**：テストは、自前の RSA 鍵で署名した JWT と、ファイルから読んだ JWKS で検証しています。`curl` で JWKS を取得する経路は、`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` の形の URL から鍵を取得できることだけを手で確認しました。
+- **HTTP サーバには書き込みの期限がない**：読み取りには、ヘッダ全体とボディ全体のそれぞれに期限があります。応答を読まないクライアントは、接続数の上限（256）までスレッドを占有できます。cloudflared の後ろで動かす前提の割り切りです。
