@@ -54,6 +54,7 @@ class SpinelE2ETest < Test::Unit::TestCase
           "SQLQL_READ_URL" => "postgres://sqlql_reader@/sake_test?host=#{sock_dir}",
           "SQLQL_WRITE_URL" => "postgres://sqlql_app@/sake_test?host=#{sock_dir}",
           "SAKE_ADMIN_TOKEN" => ADMIN_TOKEN,
+          "SAKE_HTTP_READ_TIMEOUT" => "2",
           "PORT" => port.to_s
         },
         "bin/sake-spinel", chdir: ROOT, out: @server_log, err: @server_log
@@ -320,5 +321,67 @@ class SpinelE2ETest < Test::Unit::TestCase
         out.lines.map(&:strip)
       )
     end
+  end
+  def raw_exchange(deadline: 10)
+    TCPSocket.open(self.class.base_uri.host, self.class.base_uri.port) do |sock|
+      yield sock
+      return "" unless sock.wait_readable(deadline)
+
+      sock.read.to_s
+    end
+  rescue Errno::ECONNRESET, Errno::EPIPE
+    ""
+  end
+
+  def test_a_slow_request_ends_at_the_deadline
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    answer = raw_exchange do |sock|
+      sock.write("G")
+      sleep 1.2
+      sock.write("E")
+      sleep 1.2
+    end
+    assert_match(%r{\AHTTP/1\.1 408 }, answer)
+
+    answer = raw_exchange do |sock|
+      sock.write("POST /sqlql HTTP/1.1\r\nhost: x\r\ncontent-length: 10\r\n\r\n")
+      # Two bytes, 1.2 s apart: each wait is short, the sum is past the deadline.
+      2.times do
+        sock.write("a")
+        sleep 1.2
+      end
+    end
+    assert_match(%r{\AHTTP/1\.1 408 }, answer)
+    assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 12)
+    assert_equal("200", request("get", "/healthz").code)
+  end
+
+  def test_conflicting_and_malformed_headers_are_refused
+    two_lengths = raw_exchange do |sock|
+      sock.write("POST /sqlql HTTP/1.1\r\nhost: x\r\ncontent-length: 2\r\ncontent-length: 4\r\n\r\n{}{}")
+    end
+    assert_match(%r{\AHTTP/1\.1 400 }, two_lengths)
+
+    underscore = raw_exchange do |sock|
+      sock.write("POST /sqlql HTTP/1.1\r\nhost: x\r\ncontent_length: 2\r\n\r\n{}")
+    end
+    assert_match(%r{\AHTTP/1\.1 400 }, underscore)
+  end
+
+  def test_the_server_answers_while_a_query_waits_in_postgresql
+    slow = Thread.new { query("SELECT pg_sleep(2) AS s FROM sake_bottles WHERE id = 1") }
+    sleep 0.5
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    assert_equal("200", request("get", "/healthz").code)
+    assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 1.0)
+    slow.join
+  end
+
+  def test_a_nul_in_a_command_argument_is_refused
+    status, body = command("open_sake_bottle", { bottle_id: 4, comment: "before\u0000after" })
+    assert_equal(400, status, body.inspect)
+
+    _, rows = query("SELECT status FROM sake_bottles WHERE id = 4")
+    assert_equal([{ "status" => "sealed" }], rows)
   end
 end

@@ -3,26 +3,14 @@
 require "json"
 require "openssl"
 require "sqlql/adapters/auth/oidc"
+require_relative "jwks_fetcher"
 
-module SakeSpinel
-  # What the Cloudflare Access login needs on Fluxpinel (spinel c37cf0644),
-  # where two parts of the verifier of SQLQL do not run as they are:
-  # - Net::HTTP does not open a connection, so curl fetches the JWKS.
-  # - OpenSSL::PKey::RSA.new does not read DER; the class takes the modulus and
-  #   the exponent as bytes. The patch below builds an RSA key that way.
-  module Oidc
-    CURL = ["curl", "--fail", "--silent", "--show-error", "--max-time", "10", "--proto", "=https"].freeze
-
-    def self.fetch_jwks(url)
-      body = IO.popen(CURL + [url], &:read)
-      return { "keys" => [] } unless $?.success?
-
-      JSON.parse(body)
-    rescue StandardError
-      { "keys" => [] }
-    end
-  end
-end
+# What the Cloudflare Access login needs on Fluxpinel (spinel c37cf0644),
+# where two parts of the verifier of SQLQL do not run as they are:
+# - Net::HTTP does not open a connection, so SakeSpinel::JwksFetcher fetches
+#   the JWKS with curl.
+# - OpenSSL::PKey::RSA.new does not read DER; the class takes the modulus and
+#   the exponent as bytes. The patch below builds an RSA key that way.
 
 module SQLQL
   module Adapters

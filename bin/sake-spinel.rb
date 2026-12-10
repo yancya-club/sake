@@ -36,7 +36,7 @@ app = SakeSpinel::Application.new(
     read_url, write_url, Integer(ENV.fetch("SQLQL_STATEMENT_TIMEOUT_MS", "5000"))
   ),
   authenticator: SakeCellar::Authenticator.from_env(
-    ENV, jwks_fetcher: ->(url) { SakeSpinel::Oidc.fetch_jwks(url) }
+    ENV, jwks_fetcher: SakeSpinel::JwksFetcher.new
   ),
   root_dir: root,
   allowed_origins: allowed_origins,
@@ -48,7 +48,8 @@ app = SakeSpinel::Application.new(
 server = SakeSpinel::HttpServer.new(
   app: app,
   host: ENV.fetch("HOST", "127.0.0.1"),
-  port: Integer(ENV.fetch("PORT", "9292"))
+  port: Integer(ENV.fetch("PORT", "9292")),
+  read_timeout: Float(ENV.fetch("SAKE_HTTP_READ_TIMEOUT", "15"))
 )
 
 # A trap handler only writes to a pipe; the thread below does the work.

@@ -17,17 +17,18 @@ module SakeCellar
 
       cf_domain = non_empty(env["CF_ACCESS_TEAM_DOMAIN"])
       cf_aud = non_empty(env["CF_ACCESS_AUD"])
-      if cf_domain && cf_aud
+      admin_emails = (env["SAKE_ADMIN_EMAILS"] || "").split(",").map(&:strip).reject(&:empty?)
+      # Without an allowlist every user that Cloudflare Access lets through would
+      # be an admin, so the login is off unless SAKE_ADMIN_EMAILS names someone.
+      if cf_domain && cf_aud && !admin_emails.empty?
         issuer = cf_domain.start_with?("https://") ? cf_domain.chomp("/") : "https://#{cf_domain.chomp('/')}"
         jwks_url = "#{issuer}/cdn-cgi/access/certs"
-        admin_emails = (env["SAKE_ADMIN_EMAILS"] || "").split(",").map(&:strip).reject(&:empty?)
-        match_rules = admin_emails.empty? ? {} : { "email" => admin_emails }
         trust_policy = SQLQL::Core::TrustPolicy.new(
           rules: [
             SQLQL::Core::TrustRule.new(
               issuer: issuer,
               audience: cf_aud,
-              match: match_rules,
+              match: { "email" => admin_emails },
               role: "admin",
               actor_claim: "email",
               auth_method: :cloudflare_access

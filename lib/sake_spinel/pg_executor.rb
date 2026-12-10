@@ -14,6 +14,8 @@ module SakeSpinel
       "pq"
     ]
     ffi_source <<~C
+      #include <stdlib.h>
+      #include <string.h>
       /* The declarations of libpq-fe.h that the adapter uses, so the build
          needs the library and no header search path. */
       extern void *PQexecParams(void *conn, const char *command, int nParams, const unsigned int *paramTypes,
@@ -35,8 +37,6 @@ module SakeSpinel
         PQfreemem(n);
         return sake_pq_note;
       }
-      #include <stdlib.h>
-      #include <string.h>
       typedef struct { int n; int cap; char **v; } sake_pq_params;
       void *sake_pq_params_new(void) {
         return calloc(1, sizeof(sake_pq_params));
@@ -71,10 +71,14 @@ module SakeSpinel
     DIAG_SQLSTATE = 67
     DIAG_MESSAGE_PRIMARY = 77
 
-    ffi_func :PQconnectdb, [:str], :ptr
+    # The calls that wait for the server run on another OS thread
+    # (`offload: true`), so the one worker serves the other requests meanwhile.
+    # Nothing in them depends on the thread, and a Mutex of the executor keeps
+    # each connection to one call at a time.
+    ffi_func :PQconnectdb, [:str], :ptr, offload: true
     ffi_func :PQstatus, [:ptr], :int
     ffi_func :PQfinish, [:ptr], :void
-    ffi_func :PQexec, [:ptr, :str], :ptr
+    ffi_func :PQexec, [:ptr, :str], :ptr, offload: true
     ffi_func :PQresultStatus, [:ptr], :int
     ffi_func :PQntuples, [:ptr], :int
     ffi_func :PQnfields, [:ptr], :int
@@ -85,12 +89,13 @@ module SakeSpinel
     ffi_func :sake_pq_params_new, [], :ptr
     ffi_func :sake_pq_params_push, [:ptr, :str, :int], :void
     ffi_func :sake_pq_params_free, [:ptr], :void
-    ffi_func :sake_pq_exec_params, [:ptr, :str, :ptr], :ptr
+    ffi_func :sake_pq_exec_params, [:ptr, :str, :ptr], :ptr, offload: true
     ffi_func :sake_pq_error_field, [:ptr, :int], :str
     ffi_func :sake_pq_next_notify, [:ptr], :str
   end
 
-  # One libpq connection that reconnects once after a dropped link.
+  # One libpq connection. After a dropped link the call in progress fails, and
+  # the next one connects again.
   class PgConnection
     def initialize(url)
       @url = url
@@ -186,14 +191,18 @@ module SakeSpinel
         end
         LibPQ.PQclear(res)
         @reader.command!("COMMIT")
-      rescue SQLQL::Core::ExecutionError
+      rescue StandardError
         @reader.rollback_quietly
         raise
       end
 
       return [] if raw.nil? || raw.empty?
 
-      parsed = JSON.parse(raw)
+      begin
+        parsed = JSON.parse(raw)
+      rescue JSON::ParserError
+        raise SQLQL::Core::ExecutionError, "invalid query result payload"
+      end
       parsed.is_a?(Array) ? parsed : [parsed]
     end
 
@@ -202,6 +211,13 @@ module SakeSpinel
       func_str = function_name.to_s
       raise ArgumentError, "invalid schema: #{schema_str}" unless identifier?(schema_str)
       raise ArgumentError, "invalid function_name: #{func_str}" unless identifier?(func_str)
+
+      # libpq takes a parameter as a C string, which a NUL would cut short.
+      params.each do |param|
+        if !param.nil? && param.to_s.include?("\0")
+          raise SQLQL::Core::CommandInputError, "an argument holds a NUL character"
+        end
+      end
 
       placeholders = []
       i = 1
@@ -261,6 +277,9 @@ module SakeSpinel
         raise SQLQL::Core::CommandInputError, domain_error unless domain_error.nil?
 
         raise
+      rescue StandardError
+        @writer.rollback_quietly
+        raise
       end
 
       rows
@@ -280,6 +299,8 @@ module SakeSpinel
   # last call, and does not block.
   class PgListener
     def initialize(url:, channel:)
+      raise ArgumentError, "invalid channel: #{channel}" unless /\A[a-zA-Z_][a-zA-Z0-9_]*\z/.match?(channel)
+
       @connection = PgConnection.new(url)
       @channel = channel
       @listening = false

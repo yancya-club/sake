@@ -97,6 +97,21 @@ class SchemaAndAuthTest < Test::Unit::TestCase
     assert_nil(auth.call(access_jwt(OpenSSL::PKey::RSA.new(2048), "kid-1", valid)))
   end
 
+  def test_cloudflare_access_needs_an_allowlist_of_admin_emails
+    key = OpenSSL::PKey::RSA.new(2048)
+    auth = SakeCellar::Authenticator.from_env(
+      { "CF_ACCESS_TEAM_DOMAIN" => "example.cloudflareaccess.com", "CF_ACCESS_AUD" => "sake-aud" },
+      jwks_fetcher: ->(_url) { { "keys" => [rsa_jwk(key, "kid-1")] } }
+    )
+    token = access_jwt(
+      key, "kid-1",
+      { "iss" => "https://example.cloudflareaccess.com", "aud" => ["sake-aud"], "email" => "anyone@example.com" }
+    )
+
+    assert_false(auth.admin_configured?)
+    assert_true(auth.authenticate_env({ "HTTP_CF_ACCESS_JWT_ASSERTION" => token }).anonymous?)
+  end
+
   private
 
   def base64url(bytes)

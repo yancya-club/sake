@@ -20,7 +20,7 @@ module SakeSpinel
     }.freeze
 
     def initialize(root)
-      @root = File.expand_path(root)
+      @root = File.realpath(root)
     end
 
     def call(env)
@@ -46,7 +46,8 @@ module SakeSpinel
 
     # The file that `request_path` names, or nil when it is not a file under
     # the root. A `..` segment, a NUL and a percent escape are refused: no
-    # file of the site needs one.
+    # file of the site needs one. A link is followed, and the file it leads
+    # to has to be under the root too.
     def resolve(request_path)
       return nil if request_path.include?("\0") || request_path.include?("%") || request_path.include?("\\")
 
@@ -57,7 +58,8 @@ module SakeSpinel
       return nil unless path.start_with?("#{@root}/")
       return nil unless File.file?(path) && File.readable?(path)
 
-      path
+      real = File.realpath(path)
+      real.start_with?("#{@root}/") ? real : nil
     end
 
     def plain(status, message, extra = {})
