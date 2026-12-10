@@ -84,6 +84,9 @@ CF_ACCESS_AUD=<application-aud>
 SAKE_ADMIN_EMAILS=yancya@upec.jp
 ```
 
+三つとも必須です。
+`SAKE_ADMIN_EMAILS` を省くと、Access を通過した全員が管理者になってしまうため、Cloudflare Access による認証は無効になります。
+
 ---
 
 ## 日常のアップデート

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Builds the Fluxpinel binary of the server: build/xpin/fluxpinel.
+# Needs xpin (matz/spinel, fluxpinel/), libpq, libpg_query and a C compiler.
+# XPIN names the xpin command when it is not on PATH.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+XPIN="${XPIN:-xpin}"
+
+# The native part compiles SQLQL from source, and Fluxpinel treats only the
+# files inside the project as the native part. Copy the lib directory of the
+# revision that Gemfile.lock names; a symlink does not do.
+sqlql_dir="$(bundle show sqlql)"
+rm -rf vendor/sqlql
+mkdir -p vendor/sqlql
+cp -R "$sqlql_dir/lib" vendor/sqlql/lib
+
+"$XPIN" build

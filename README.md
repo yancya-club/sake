@@ -22,6 +22,11 @@
   - UI 上から `POST /sqlql` に対して読み取り専用 SQL を直接実行可能
   - AI エージェント向け MCP サーバーを HTTP (`POST /mcp`) と stdio (`bin/mcp-stdio`) の両方で提供
 
+## Fluxpinel 版サーバ（検証用）
+
+SQLQL Core、libpq、libpg_query を Spinel でネイティブコンパイルし、HTTP まわりをインタプリタで動かす構成があります。
+ビルド方法、境界、制限は [docs/spinel.md](docs/spinel.md) を参照してください。
+
 ## 初期登録済みボトル（地下セラー 10本・すべて一升瓶 1800ml）
 
 1. **誉池月 純米 山田錦 60 ひやおろし**（池月酒造 / 島根県邑南町 / 2025BY）
