@@ -29,7 +29,6 @@ module SakeCellar
       @max_events = max_events
       @closed = false
       @mutex = Mutex.new
-      @registry.register(self)
     end
 
     def each
@@ -75,13 +74,19 @@ module SakeCellar
   end
 
   class StreamRegistry
-    def initialize
+    def initialize(limit)
+      @limit = limit
       @mutex = Mutex.new
       @streams = []
     end
 
     def register(stream)
-      @mutex.synchronize { @streams << stream }
+      @mutex.synchronize do
+        return false if @streams.size >= @limit
+
+        @streams << stream
+        true
+      end
     end
 
     def unregister(stream)
@@ -122,7 +127,8 @@ module SakeCellar
       @logger = logger
       @sse_heartbeat_seconds = sse_heartbeat_seconds
       @sse_max_events = sse_max_events
-      @stream_registry = StreamRegistry.new
+      # Each streaming response occupies a Puma thread. Reserve one for HTTP.
+      @stream_registry = StreamRegistry.new(Integer(ENV.fetch("PUMA_THREADS", 8)) - 1)
 
       @engine = SQLQL::Core::Engine.new(
         schema: @schema,
@@ -333,6 +339,11 @@ module SakeCellar
         heartbeat_seconds: @sse_heartbeat_seconds,
         max_events: @sse_max_events
       )
+
+      unless @stream_registry.register(body)
+        body.close
+        return json_response(503, { "error" => "live stream capacity reached" }, { "retry-after" => "6" })
+      end
 
       [
         200,

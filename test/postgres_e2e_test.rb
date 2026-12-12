@@ -378,6 +378,29 @@ class PostgresE2ETest < Test::Unit::TestCase
     assert_equal(400, status, body)
   end
 
+  def test_live_streams_leave_a_thread_for_http
+    subscribe = lambda do
+      @app.call({
+        "REQUEST_METHOD" => "POST", "PATH_INFO" => "/sqlql",
+        "CONTENT_TYPE" => "application/json",
+        "rack.input" => StringIO.new(JSON.generate(sql: "SELECT id FROM sake_bottles EMIT CHANGES"))
+      })
+    end
+    limit = Integer(ENV.fetch("PUMA_THREADS", 8)) - 1
+    streams = Array.new(limit) do
+      status, _, body = subscribe.call
+      assert_equal(200, status)
+      body
+    end
+    assert_equal(503, subscribe.call.first)
+    assert_equal(limit, @app.stream_registry.count)
+    assert_equal(200, rack_call(method: "GET", path: "/healthz").first)
+    streams.first.close
+    assert_equal(200, subscribe.call.first)
+  ensure
+    @app.stream_registry.close_all
+  end
+
   def test_live_sse_heartbeat_and_clean_shutdown_close
     status, headers, body = @app.call({
       "REQUEST_METHOD" => "POST",

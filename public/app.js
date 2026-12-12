@@ -15,6 +15,7 @@
       sort: "id_asc",
     },
     sseAbort: null,
+    consoleAbort: null,
   };
 
   const STATUS_LABELS = {
@@ -74,11 +75,12 @@
     showToast._t = setTimeout(() => el.classList.add("hidden"), 3200);
   }
 
-  async function sqlqlQuery(sql, why = "sake cellar UI") {
+  async function sqlqlQuery(sql, why = "sake cellar UI", signal) {
     const cleanedSql = String(sql || "").trim().replace(/;\s*$/, "");
     const res = await fetch("/sqlql", {
       method: "POST",
       headers: authHeaders(),
+      signal,
       body: JSON.stringify({ sql: cleanedSql, why }),
     });
     const data = await res.json();
@@ -202,7 +204,9 @@
   }
 
   async function loadBottles() {
+    const token = state.token;
     const rows = await sqlqlQuery(buildBottlesQuery(), "list sake bottles");
+    if (token !== state.token) return;
     state.bottles = rows;
     renderBottleGrid(rows);
   }
@@ -703,7 +707,21 @@
       if (state.role === "admin") {
         state.token = "";
         sessionStorage.removeItem(TOKEN_KEY);
+        state.consoleAbort?.abort();
+        state.sseAbort?.abort();
+        state.bottles = [];
+        state.currentBottle = null;
+        state.role = "anonymous";
+        state.actor = "anonymous";
+        updateAuthUI();
+        for (const id of ["sql-output", "sql-status", "detail-price", "detail-private-notes", "toast"]) {
+          $(id).textContent = "";
+        }
+        for (const id of ["sql-input", "auth-token-input", "bf-price", "bf-private-notes"]) {
+          $(id).value = "";
+        }
         await refreshAuthStatus();
+        startLiveSubscription();
         await reloadAll();
         showToast("ログアウトしました");
       } else {
@@ -800,13 +818,18 @@
     const status = $("sql-status");
     out.classList.remove("hidden", "error");
     status.textContent = "実行中…";
+    state.consoleAbort?.abort();
+    state.consoleAbort = new AbortController();
+    const { signal } = state.consoleAbort;
     const t0 = performance.now();
     try {
-      const rows = await sqlqlQuery(sql, "interactive sqlql console");
+      const rows = await sqlqlQuery(sql, "interactive sqlql console", signal);
+      if (signal.aborted) return;
       const ms = (performance.now() - t0).toFixed(1);
       status.textContent = `200 OK · ${rows.length} rows · ${ms}ms`;
       out.textContent = JSON.stringify(rows, null, 2);
     } catch (err) {
+      if (signal.aborted) return;
       status.textContent = `Error: ${err.message}`;
       out.classList.add("error");
       out.textContent = JSON.stringify({ error: err.message }, null, 2);
