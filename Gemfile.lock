@@ -1,9 +1,3 @@
-GIT
-  remote: https://github.com/sqlql/sqlql.git
-  revision: ad4ad3356b77aa7abfafd6e07709ff0d22a19cec
-  specs:
-    sqlql (0.0.1.dev)
-
 GEM
   remote: https://rubygems.org/
   specs:
@@ -50,6 +44,7 @@ GEM
       nio4r (~> 2.0)
     rack (3.2.9)
     rake (13.4.2)
+    sqlql (0.2.0)
     test-unit (3.8.0)
       power_assert
 
@@ -72,11 +67,12 @@ DEPENDENCIES
   puma (~> 6.4)
   rack (~> 3.0)
   rake (~> 13.0)
-  sqlql!
+  sqlql (~> 0.2.0)
   test-unit (~> 3.6)
 
 CHECKSUMS
   bigdecimal (4.1.3) sha256=61ebe1e5e559bdc3cc6f2c0ee7f427321fc838f59611c294356eb04d6e21cf66
+  bundler (4.0.20) sha256=7978a8ac648767f5e635bc522445b79e80a52b907a39a36c2d8085ed6bc762ae
   google-protobuf (4.36.2) sha256=2f8daff50ae14aad36ab0ccdcf284065fa71d726c444efe114e6db82ffe62494
   google-protobuf (4.36.2-aarch64-linux-gnu) sha256=c3279ec6eaa59f6ed6276eda2a33cffb4306471183ab79a332e698b8564f5169
   google-protobuf (4.36.2-aarch64-linux-musl) sha256=0772c9dde1e6dce9a6b44d1d35c28c29adee99d9bd6aff5e21840daeb22161ce
@@ -99,7 +95,7 @@ CHECKSUMS
   puma (6.6.1) sha256=b9b56e4a4ea75d1bfa6d9e1972ee2c9f43d0883f011826d914e8e37b3694ea1e
   rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
   rake (13.4.2) sha256=cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701
-  sqlql (0.0.1.dev)
+  sqlql (0.2.0) sha256=eb7d1374a9c589c049e03b7cb5b4c4c554a8d59dba85c51ad8dcb087fc365d23
   test-unit (3.8.0) sha256=1ceb3b2b20516084c136c22f3d560e6ed5095cf858ab71d2c5a6321112b6f082
 
 BUNDLED WITH

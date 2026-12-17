@@ -1,0 +1,54 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require "net/http"
+require "socket"
+require_relative "../test/postgres_e2e_test"
+
+Test::Unit::AutoRunner.need_auto_run = false
+abort "PostgreSQL tools required" unless PostgresE2ETest.pg_available?
+root = File.expand_path("..", __dir__)
+Dir.chdir(root)
+
+def playwright(session, dir, *args)
+  output, status = Open3.capture2e("playwright-cli", "-s=#{session}", *args, chdir: dir)
+  raise output unless status.success? && !output.include?("### Error")
+  output
+end
+
+begin
+  PostgresE2ETest.startup
+  sock = PostgresE2ETest.sock_dir
+  port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
+  env = {
+    "SQLQL_READ_URL" => "postgres:///sake_test?host=#{sock}&user=sqlql_reader",
+    "SQLQL_WRITE_URL" => "postgres:///sake_test?host=#{sock}&user=sqlql_app",
+    "SAKE_ADMIN_TOKEN" => PostgresE2ETest::ADMIN_TOKEN,
+    "SAKE_ENABLE_CDC" => "true", "PORT" => port.to_s
+  }
+  Dir.mktmpdir("sake-browser") do |dir|
+    session = "sake-#{Process.pid}"
+    pid = spawn(env, "bundle", "exec", "puma", "-C", "config/puma.rb", "-b", "tcp://127.0.0.1:#{port}", out: File.join(dir, "puma.log"), err: [:child, :out])
+    begin
+      uri = URI("http://127.0.0.1:#{port}/healthz")
+      ready = 100.times.any? do
+        Net::HTTP.get_response(uri).code == "200"
+      rescue Errno::ECONNREFUSED
+        sleep 0.1
+        false
+      end
+      raise File.read(File.join(dir, "puma.log")) unless ready
+      playwright(session, dir, "open", "http://127.0.0.1:#{port}/")
+      result = playwright(session, dir, "run-code", "--filename", File.join(root, "test/browser.js"))
+      raise result unless result.include?('"sake-browser-ok"')
+      puts "sake-browser-ok"
+    ensure
+      playwright(session, dir, "close") rescue nil
+      Process.kill("TERM", pid) rescue nil
+      Process.wait(pid)
+    end
+  end
+ensure
+  PostgresE2ETest.shutdown
+end

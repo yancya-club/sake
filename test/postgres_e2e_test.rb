@@ -97,6 +97,7 @@ class PostgresE2ETest < Test::Unit::TestCase
         executor: SakeCellar::ThreadSafeExecutor.new(raw_executor),
         authenticator: SakeCellar::Authenticator.new(admin_token: ADMIN_TOKEN, admin_actor: "yancya"),
         root_dir: @root,
+        allowed_origins: ["https://sake.yancya.club"],
         start_cdc: false
       )
     end
@@ -111,7 +112,7 @@ class PostgresE2ETest < Test::Unit::TestCase
       FileUtils.rm_rf(@tmp_dir) if @tmp_dir && Dir.exist?(@tmp_dir)
     end
 
-    attr_reader :app, :app_conn, :cdc_conn
+    attr_reader :app, :app_conn, :cdc_conn, :sock_dir
   end
 
   def setup
@@ -359,9 +360,10 @@ class PostgresE2ETest < Test::Unit::TestCase
     assert_not_include(text, "private_notes")
   end
 
-  def test_trailing_semicolon_allowed_while_multi_statement_rejected
+  data("POST" => "POST", "QUERY" => "QUERY")
+  def test_trailing_semicolon_allowed_while_multi_statement_rejected(method)
     status, _, body = rack_call(
-      method: "POST",
+      method: method,
       path: "/sqlql",
       headers: json_headers,
       body: JSON.generate({ sql: "SELECT id, name FROM sake_bottles ORDER BY id LIMIT 2;" })
@@ -370,12 +372,36 @@ class PostgresE2ETest < Test::Unit::TestCase
     assert_equal(2, JSON.parse(body).length)
 
     status, _, body = rack_call(
-      method: "POST",
+      method: method,
       path: "/sqlql",
       headers: json_headers,
       body: JSON.generate({ sql: "SELECT id FROM sake_bottles; SELECT id FROM tasting_logs;" })
     )
     assert_equal(400, status, body)
+  end
+
+  data("QUERY" => "QUERY", "POST" => "POST")
+  def test_live_read_respects_allowed_origins(method)
+    status, = @app.call(
+      "REQUEST_METHOD" => method, "PATH_INFO" => "/sqlql",
+      "CONTENT_TYPE" => "application/sql", "HTTP_ORIGIN" => "https://other.example",
+      "rack.input" => StringIO.new("SELECT id FROM sake_bottles EMIT CHANGES")
+    )
+    assert_equal(403, status)
+    assert_equal(0, @app.stream_registry.count)
+  ensure
+    @app.stream_registry.close_all
+  end
+
+  def test_query_content_type_and_commands
+    sql = "SELECT id FROM sake_bottles EMIT CHANGES"
+    status, = @app.call("REQUEST_METHOD" => "QUERY", "PATH_INFO" => "/sqlql", "rack.input" => StringIO.new(sql))
+    assert_equal(415, status)
+    assert_equal(0, @app.stream_registry.count)
+    status, = rack_call(method: "QUERY", path: "/sqlql/commands/add_sake_bottle", headers: admin_headers)
+    assert_equal(405, status)
+  ensure
+    @app.stream_registry.close_all
   end
 
   def test_live_streams_leave_a_thread_for_http
@@ -401,9 +427,10 @@ class PostgresE2ETest < Test::Unit::TestCase
     @app.stream_registry.close_all
   end
 
-  def test_live_sse_heartbeat_and_clean_shutdown_close
+  data("POST" => "POST", "QUERY" => "QUERY")
+  def test_live_sse_heartbeat_and_clean_shutdown_close(method)
     status, headers, body = @app.call({
-      "REQUEST_METHOD" => "POST",
+      "REQUEST_METHOD" => method,
       "PATH_INFO" => "/sqlql",
       "QUERY_STRING" => "",
       "CONTENT_TYPE" => "application/json",
