@@ -1,6 +1,6 @@
 # Spinel 版サーバ
 
-本番の CRuby + Puma とは別に、同じ HTTP サーバーを Spinel 単体と Fluxpinel の二通りで検証できます。
+本番 LXC 107 では Spinel 単体のフル AOT 版を運用しています。[配備と復旧の手順](deploy-proxmox.md#日常のアップデート) を参照してください。Fluxpinel 版でも同じ HTTP サーバーを検証できます。
 
 ## フル AOT 版
 

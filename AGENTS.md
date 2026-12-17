@@ -2,7 +2,7 @@
 
 ## サーバー構成
 
-- 本番（LXC 107）は CRuby + Puma（`app.rb`、`lib/sake_cellar/app.rb`）。
+- 2026-12-18 に本番 LXC 107 をフル AOT 版に切り替えた。systemd の `90-full-aot.conf` が `/opt/sake-releases/109afc0` を指定。`/opt/sake` は Puma 復旧用。`deploy.sh` は AOT 版を更新しない。更新・復旧は `docs/deploy-proxmox.md` を参照。
 - フル AOT 版は `SPINEL=~/.ghq/github.com/matz/spinel/spinel bundle exec rake` と同じ環境変数で `bin/test-browser --aot` を実行する。`SPINEL` があると E2E は `XPIN` より優先して AOT 版を選ぶ。
 - `db/commands/*.rb` は `script/aot_commands.rb` がビルド時に取り込む。変更後は `bin/spinel-build --aot` が必要。`xpin check` は混成版専用。
 - Fluxpinel 版（`bin/sake-spinel`、`lib/sake_spinel/`）は検証用。境界、制限、回避策は `docs/spinel.md` にまとめてある。
@@ -31,7 +31,7 @@
 
 ## LXC 107 での検証環境
 
-- `/home/sake/spinel-verify/` に、spinel（`c37cf0644`）、libpg_query 18.1.0、このリポジトリの検証用チェックアウトがある（1.2 GB）。本番の `/opt/sake` と `sake-cellar` サービスには触れていない。
+- `/home/sake/spinel-verify/` に、spinel（`c37cf0644`）、libpg_query 18.1.0、このリポジトリの検証用チェックアウトがある（1.2 GB）。検証用のディレクトリと配備先は分離している。
 - `sake` ユーザーのログインシェルでは Ruby に PATH が通っていない。`~/.local/share/mise/installs/ruby/4.0.10/bin` を PATH に足し、`LC_ALL=C.UTF-8` を指定する。
 
 ## ブラウザと HTTP の検証
