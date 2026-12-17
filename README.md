@@ -22,6 +22,11 @@
   - UI 上から `QUERY /sqlql` に対して読み取り専用 SQL を直接実行可能
   - AI エージェント向け MCP サーバーを HTTP (`POST /mcp`) と stdio (`bin/mcp-stdio`) の両方で提供
 
+## Spinel 版サーバ
+
+`bin/spinel-build --aot` で HTTP、SQLQL、SSE、認証、MCP を含むサーバーをコンパイルし、`bin/sake-spinel --aot` で起動します。
+両方のコマンドで引数を省くと従来の Fluxpinel 版を使います。[ビルドと検証の手順](docs/spinel.md)
+
 ## ブラウザ版
 
 `/` では PicoRuby.wasm 上の Funicular が在庫一覧を描画します。既存の JavaScript 版は `/?legacy` で開けます。どちらも同じデータを読み書きします。
@@ -101,12 +106,12 @@ node --test test/logout_test.js
 
 ## デプロイ構成（home-proxmox LXC 107 + PostgreSQL 18 + Cloudflare Tunnel）
 
-本番運用は自宅 Proxmox（`yancya/servers` の `machines/proxmox/terraform/sake.tf` / VMID `107`）上の Ubuntu 24.04 LXC に **PostgreSQL 18 + SQLQL (Puma) + `cloudflared`** を同居させ、`https://sake.yancya.club` のみを Cloudflare Tunnel で公開する構成です（PostgreSQL 5432 は非公開・レイテンシゼロ・月額 $0）。
+本番運用は自宅 Proxmox（`yancya/servers` の `machines/proxmox/terraform/sake.tf` / VMID `107`）上の Ubuntu 24.04 LXC に **PostgreSQL 18 + SQLQL (Spinel フル AOT) + `cloudflared`** を同居させ、`https://sake.yancya.club` のみを Cloudflare Tunnel で公開する構成です（PostgreSQL 5432 は非公開・レイテンシゼロ・月額 $0）。
 
 詳細な構築・更新手順は [docs/deploy-proxmox.md](docs/deploy-proxmox.md) を参照してください。
 
 - LXC プロビジョニング: `deploy/proxmox/provision-lxc.sh`
 - systemd サービス定義: `deploy/proxmox/sake-cellar.service`
-- 更新スクリプト: `deploy/proxmox/deploy.sh`
+- Puma 用の更新スクリプト（AOT 配備には使わない）: `deploy/proxmox/deploy.sh`
 - （代替）Docker Compose 本番構成: `compose.prod.yml`
 - （参考）Cloudflare Hyperdrive + Workers/Containers 用 Terraform 雛形: `infra/cloudflare/` / `wrangler.jsonc`

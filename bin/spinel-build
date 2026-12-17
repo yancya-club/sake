@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build Fluxpinel by default, or a standalone Spinel binary with --aot.
+# SPINEL names the standalone compiler. XPIN names the Fluxpinel tool.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+XPIN="${XPIN:-xpin}"
+
+# The native part compiles SQLQL from source, and Fluxpinel treats only the
+# files inside the project as the native part. Copy the lib directory of the
+# revision that Gemfile.lock names; a symlink does not do.
+sqlql_dir="$(bundle show sqlql)"
+rm -rf vendor/sqlql
+mkdir -p vendor/sqlql
+cp -R "$sqlql_dir/lib" vendor/sqlql/lib
+
+case "${1:-}" in
+  --aot)
+    mkdir -p build
+    ruby script/aot_commands.rb > build/aot_commands.rb
+    "${SPINEL:-spinel}" --strict-require -D SAKE_FULL_AOT -I vendor/sqlql/lib \
+      bin/sake-spinel.rb -o build/sake-aot
+    ;;
+  "") "$XPIN" build ;;
+  *) echo "Usage: bin/spinel-build [--aot]" >&2; exit 1 ;;
+esac

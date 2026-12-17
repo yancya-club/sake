@@ -10,6 +10,10 @@ Test::Unit::AutoRunner.need_auto_run = false
 abort "PostgreSQL tools required" unless PostgresE2ETest.pg_available?
 root = File.expand_path("..", __dir__)
 Dir.chdir(root)
+abort "Usage: bin/test-browser [--spinel|--aot]" unless [[], ["--spinel"], ["--aot"]].include?(ARGV)
+mode = ARGV.first
+flags = mode == "--aot" ? [mode] : []
+system("bin/spinel-build", *flags, exception: true) if mode
 
 def playwright(session, dir, *args)
   output, status = Open3.capture2e("playwright-cli", "-s=#{session}", *args, chdir: dir)
@@ -29,7 +33,14 @@ begin
   }
   Dir.mktmpdir("sake-browser") do |dir|
     session = "sake-#{Process.pid}"
-    pid = spawn(env, "bundle", "exec", "puma", "-C", "config/puma.rb", "-b", "tcp://127.0.0.1:#{port}", out: File.join(dir, "puma.log"), err: [:child, :out])
+    server = if mode
+               env["HOST"] = "127.0.0.1"
+               ["bin/sake-spinel", *flags]
+             else
+               ["bundle", "exec", "puma", "-C", "config/puma.rb", "-b", "tcp://127.0.0.1:#{port}"]
+             end
+    log = File.join(dir, "server.log")
+    pid = spawn(env, *server, out: log, err: [:child, :out])
     begin
       uri = URI("http://127.0.0.1:#{port}/healthz")
       ready = 100.times.any? do
@@ -38,11 +49,14 @@ begin
         sleep 0.1
         false
       end
-      raise File.read(File.join(dir, "puma.log")) unless ready
+      raise File.read(log) unless ready
       playwright(session, dir, "open", "http://127.0.0.1:#{port}/")
       result = playwright(session, dir, "run-code", "--filename", File.join(root, "test/browser.js"))
       raise result unless result.include?('"sake-browser-ok"')
       puts "sake-browser-ok"
+    rescue StandardError
+      warn File.read(log).lines.last(20).join
+      raise
     ensure
       playwright(session, dir, "close") rescue nil
       Process.kill("TERM", pid) rescue nil

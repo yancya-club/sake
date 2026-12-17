@@ -1,0 +1,3 @@
+# Fluxpinel (xpin) build of sake.yancya.club. See docs/spinel.md.
+[fluxpinel]
+aot = "lib/sake_spinel/aot.rb"

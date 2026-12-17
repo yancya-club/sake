@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Builds libpg_query from source into vendor/libpg_query/libpg_query.a, which
+# the Fluxpinel build links first when it is there (pg_query_parser.rb).
+# For a machine with no package of a libpg_query for PostgreSQL 18.
+# Needs git, make and a C compiler. The compile takes a few minutes.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+VERSION="${LIBPG_QUERY_VERSION:-18.1.0}"
+out="vendor/libpg_query"
+src="$out/src-$VERSION"
+
+mkdir -p "$out"
+if [ ! -d "$src" ]; then
+  git clone --quiet --depth 1 --branch "$VERSION" https://github.com/pganalyze/libpg_query "$src"
+fi
+make -C "$src" build
+cp "$src/libpg_query.a" "$out/libpg_query.a"
+echo "built $out/libpg_query.a (libpg_query $VERSION)"

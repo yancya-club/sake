@@ -13,7 +13,7 @@ Cloudflare Edge (sake.yancya.club)
    ▼
 home-proxmox LXC 107 ("sake", Ubuntu 24.04)
    ├── cloudflared.service ──▶ http://127.0.0.1:9292
-   ├── sake-cellar.service (Ruby 4.0 / Puma / SQLQL)
+   ├── sake-cellar.service (Spinel フル AOT / SQLQL)
    │     ├── Read  (sqlql_reader) ──▶ 127.0.0.1:5432/sake
    │     ├── Write (sqlql_app)    ──▶ app.cmd_* SECURITY DEFINER
    │     └── CDC   (LISTEN)       ──▶ pg_notify → SSE (EMIT CHANGES)
@@ -84,11 +84,34 @@ CF_ACCESS_AUD=<application-aud>
 SAKE_ADMIN_EMAILS=yancya@upec.jp
 ```
 
+三つとも必須です。
+`SAKE_ADMIN_EMAILS` を省くと、Access を通過した全員が管理者になってしまうため、Cloudflare Access による認証は無効になります。
+
 ---
 
 ## 日常のアップデート
 
-コード更新や新規マイグレーション・コマンド追加時の反映:
+2026-12-18 に本番を `spinelize` の `109afc0` に切り替えました。systemd の [ドロップイン](../deploy/proxmox/90-full-aot.conf) が起動先を指定します。基本ユニットと `/opt/sake` の Puma 版は復旧用に残しています。
+
+1. Linux x86-64 の独立した作業ディレクトリで [フル AOT 版](spinel.md) をビルドし、`SPINEL` を設定した状態で `bundle exec rake` を実行します。本番 DB をテストに使わないでください。
+2. 検証した `build/sake-aot` と同じコミットの `public/` を、新しい `/opt/sake-releases/<短縮SHA>/` の直下に配置します。サービスユーザーは sake、ポートは環境ファイルの 9292 です。DB の変更がある場合は旧版との互換性と関数の同期を別途確認します。
+3. ドロップインの作業ディレクトリと実行ファイルを新しい版に合わせ、LXC 内の `/etc/systemd/system/sake-cellar.service.d/90-full-aot.conf` に配置します。`systemctl daemon-reload` と `systemctl restart sake-cellar` を実行します。
+4. `readlink /proc/$(systemctl show -p MainPID --value sake-cellar)/exe` で実行ファイルを確認し、公開 URL の healthz、在庫、QUERY、LIVE 表示を確認します。
+
+### Puma への切り戻し
+
+LXC 内で以下を実行します。初回切り替え時の Puma 版は `fd64ba9` で、DB 変更はありません。以後の更新では先に DB 互換性を確認してください。
+
+```sh
+mv /etc/systemd/system/sake-cellar.service.d/90-full-aot.conf /etc/systemd/system/sake-cellar.service.d/90-full-aot.conf.disabled
+systemctl daemon-reload
+systemctl restart sake-cellar
+curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:9292/healthz
+```
+
+### Puma 版のみの更新
+
+次のスクリプトは AOT 版の実行ファイルも公開素材も更新しません。
 
 ```sh
 ssh proxmox "pct exec 107 -- /opt/sake/deploy/proxmox/deploy.sh"

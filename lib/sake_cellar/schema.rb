@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "sqlql"
-
 module SakeCellar
   module Schema
     LABEL_POLICY = SQLQL::Core::LabelPolicy.new(
@@ -102,17 +100,6 @@ module SakeCellar
           )
         ],
         label_policy: LABEL_POLICY
-      )
-    end
-
-    def self.load_commands(commands_dir:)
-      compiled = Dir.glob(File.join(commands_dir, "*.rb")).sort.filter_map do |path|
-        res = eval(File.read(path), TOPLEVEL_BINDING, path) # rubocop:disable Security/Eval
-        res.is_a?(SQLQL::Core::CommandDSL::CompiledCommand) ? res : nil
-      end
-
-      SQLQL::Core::CommandRegistry.new(
-        commands: compiled.map(&:to_command_spec)
       )
     end
   end
