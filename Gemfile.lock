@@ -44,7 +44,7 @@ GEM
       nio4r (~> 2.0)
     rack (3.2.9)
     rake (13.4.2)
-    sqlql (0.2.0)
+    sqlql (0.2.1)
     test-unit (3.8.0)
       power_assert
 
@@ -67,7 +67,7 @@ DEPENDENCIES
   puma (~> 6.4)
   rack (~> 3.0)
   rake (~> 13.0)
-  sqlql (~> 0.2.0)
+  sqlql (~> 0.2.1)
   test-unit (~> 3.6)
 
 CHECKSUMS
@@ -95,7 +95,7 @@ CHECKSUMS
   puma (6.6.1) sha256=b9b56e4a4ea75d1bfa6d9e1972ee2c9f43d0883f011826d914e8e37b3694ea1e
   rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
   rake (13.4.2) sha256=cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701
-  sqlql (0.2.0) sha256=eb7d1374a9c589c049e03b7cb5b4c4c554a8d59dba85c51ad8dcb087fc365d23
+  sqlql (0.2.1) sha256=61d7b3d11cfa8d18162d6b0a7f5e65f41f03a9566bf8364639c1f2b3387d70f9
   test-unit (3.8.0) sha256=1ceb3b2b20516084c136c22f3d560e6ed5095cf858ab71d2c5a6321112b6f082
 
 BUNDLED WITH

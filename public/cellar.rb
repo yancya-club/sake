@@ -136,7 +136,7 @@ class Cellar < Funicular::Component
       el("stat-role").textContent = @admin ? "管理者 (#{actor})" : "閲覧（公開）"
       el("stat-role-sub").textContent = @admin ? "SQLQL LabelPolicy: :pii / Commands 有効" : "SQLQL LabelPolicy: :public（読取専用）"
       refresh
-      client.subscribe("SELECT id, status, remaining_pct, updated_at FROM sake_bottles ORDER BY id EMIT CHANGES", "live cellar inventory sync")
+      client.subscribe(Inventory::LIVE_SQL, "live cellar inventory sync")
     end
   end
 

@@ -1,4 +1,5 @@
 module Inventory
+  LIVE_SQL = "SELECT id, status, remaining_pct, updated_at FROM sake_bottles ORDER BY id EMIT CHANGES"
   COLUMNS = "id, name, kana, brewery, prefecture, municipality, category, brew_year, rice, polishing_ratio, abv, smv, acidity, amino_acidity, yeast, volume_ml, bottled_ym, status, quantity, remaining_pct, location, serving_temp, front_image_path, back_image_path, label_notes, tasting_notes, acquired_on, opened_on, finished_on"
   ORDER = {
     "bottled_desc" => "bottled_ym DESC NULLS LAST, id ASC",
