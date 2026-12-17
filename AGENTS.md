@@ -1,8 +1,10 @@
 # sake.yancya.club 作業メモ
 
-## 構成が二つある
+## サーバー構成
 
 - 本番（LXC 107）は CRuby + Puma（`app.rb`、`lib/sake_cellar/app.rb`）。
+- フル AOT 版は `SPINEL=~/.ghq/github.com/matz/spinel/spinel bundle exec rake` と同じ環境変数で `bin/test-browser --aot` を実行する。`SPINEL` があると E2E は `XPIN` より優先して AOT 版を選ぶ。
+- `db/commands/*.rb` は `script/aot_commands.rb` がビルド時に取り込む。変更後は `bin/spinel-build --aot` が必要。`xpin check` は混成版専用。
 - Fluxpinel 版（`bin/sake-spinel`、`lib/sake_spinel/`）は検証用。境界、制限、回避策は `docs/spinel.md` にまとめてある。
 - 共通部分は `lib/sake_cellar/application.rb` の `SakeCellar::BaseApplication`。ここに C 拡張 gem の `require` を足さない（Fluxpinel 版が読み込めなくなる）。
 

@@ -1,10 +1,32 @@
-# Fluxpinel 版サーバ（Spinel AOT とインタプリタの混成）
+# Spinel 版サーバ
 
-このサーバには、CRuby と Puma で動く本番構成のほかに、[Fluxpinel](https://github.com/matz/spinel/tree/master/fluxpinel) で動く構成があります。
-Fluxpinel は、Spinel が事前コンパイルしたネイティブコードと、ツリーウォーク型のインタプリタを一つのバイナリに収める Ruby 処理系です。
-本番（LXC 107 の `sake-cellar` サービス）は CRuby 構成のままで、Fluxpinel 構成は検証用です。
+本番の CRuby + Puma とは別に、同じ HTTP サーバーを Spinel 単体と Fluxpinel の二通りで検証できます。
 
-## ビルドと起動
+## フル AOT 版
+
+macOS（Apple Silicon）で Spinel `c37cf0644` を使って検証しました。ビルドには Ruby、Bundler、C コンパイラ、Spinel、libpq、libpg_query、OpenSSL が必要です。リポジトリ直下で実行します。
+
+```sh
+export SPINEL="$HOME/.ghq/github.com/matz/spinel/spinel"
+bundle install
+bin/spinel-build --aot
+# DB の接続先と認証情報は通常版と同じ環境変数で指定する
+bin/sake-spinel --aot
+```
+
+`bin/sake-spinel.rb` をエントリーポイントに、Spinel が HTTP、SSE、認証、MCP、SQLQL と PostgreSQL の接続処理をまとめてコンパイルします。
+`-D SAKE_FULL_AOT` で Fluxpinel の互換処理を外し、起動時の `eval` を使うローダーを差し替えます。
+`script/aot_commands.rb` がファイル名順にコマンド定義を `build/aot_commands.rb` にまとめるので、定義の変更時には再ビルドが必要です。DB 関数の同期は従来どおり別途行います。
+
+実行時は `build/sake-aot` と `public/` を配備し、`public/` の親ディレクトリで `SPINEL_WORKERS=1 ./sake-aot` を実行できます。
+サーバーの Ruby ソースやインタプリタは不要です。動的リンクしたライブラリと、Cloudflare Access を使う場合は JWKS 取得用の curl が必要です。ブラウザの Ruby は引き続き PicoRuby.wasm で実行します。
+
+上記の `SPINEL` を設定したシェルで `bundle exec rake` を実行すると、AOT バイナリと公開ファイルを一時ディレクトリにコピーして HTTP 経由で検証します。
+`bin/test-browser --aot` では同じ構成をビルドし、使い捨ての PostgreSQL で画面操作と別タブへの反映を確認します。
+
+## Fluxpinel 版のビルドと起動
+
+[Fluxpinel](https://github.com/matz/spinel/tree/master/fluxpinel) は、Spinel が事前コンパイルしたネイティブコードとインタプリタを一つのバイナリに収めます。以下はこの混成版の手順です。AOT 版から切り替えるときは `unset SPINEL` を実行してください。
 
 ビルドには、`xpin`（`matz/spinel` の `fluxpinel/` をビルドしたもの）、libpq、libpg_query、C コンパイラが必要です。
 macOS では `brew install libpg_query` で libpg_query が入ります。

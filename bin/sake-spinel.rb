@@ -1,17 +1,21 @@
 # frozen_string_literal: true
 
-# The server of sake.yancya.club on Fluxpinel (Spinel AOT + interpreter).
+# Shared entry point for standalone Spinel and Fluxpinel.
 #   bin/spinel-build && bin/sake-spinel
 # It reads the environment of the CRuby server (app.rb): SQLQL_READ_URL,
 # SQLQL_WRITE_URL, SAKE_ADMIN_TOKEN, SAKE_ENABLE_CDC, HOST, PORT,
 # CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, SAKE_ADMIN_EMAILS.
 
 unless RUBY_ENGINE == "spinel" && ENV["SPINEL_WORKERS"] == "1"
-  abort "sake-spinel: start the server with bin/sake-spinel (Fluxpinel, SPINEL_WORKERS=1)"
+  abort "sake-spinel: use Spinel with SPINEL_WORKERS=1"
 end
 
-root = File.expand_path("..", __dir__)
-$LOAD_PATH.unshift(File.join(root, "vendor/sqlql/lib"))
+if defined?(SAKE_FULL_AOT)
+  root = Dir.pwd
+else
+  root = File.expand_path("..", __dir__)
+  $LOAD_PATH.unshift(File.join(root, "vendor/sqlql/lib"))
+end
 
 require_relative "../lib/sake_spinel/application"
 require_relative "../lib/sake_spinel/http_server"

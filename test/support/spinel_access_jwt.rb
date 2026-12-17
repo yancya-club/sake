@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
-# Run by test/spinel_e2e_test.rb on the Fluxpinel binary:
-#   build/xpin/fluxpinel test/support/spinel_access_jwt.rb JWKS_FILE TOKEN...
+# Compiled by Spinel or run on Fluxpinel by test/spinel_e2e_test.rb.
 # It builds the authenticator the way bin/sake-spinel.rb does, with the JWKS
 # out of a file in place of the fetch, and prints one line for each token.
 
-root = File.expand_path("../..", __dir__)
-$LOAD_PATH.unshift(File.join(root, "vendor/sqlql/lib"))
+unless defined?(SAKE_FULL_AOT)
+  root = File.expand_path("../..", __dir__)
+  $LOAD_PATH.unshift(File.join(root, "vendor/sqlql/lib"))
+end
 
 require_relative "../../lib/sake_spinel/application"
 require_relative "../../lib/sake_spinel/oidc"

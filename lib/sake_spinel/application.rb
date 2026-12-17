@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "aot"
-require_relative "fluxpinel_compat"
+require_relative "fluxpinel_compat" unless defined?(SAKE_FULL_AOT)
 
 require "sqlql/adapters/cdc/pg_notify"
 

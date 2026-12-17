@@ -10,9 +10,10 @@ Test::Unit::AutoRunner.need_auto_run = false
 abort "PostgreSQL tools required" unless PostgresE2ETest.pg_available?
 root = File.expand_path("..", __dir__)
 Dir.chdir(root)
-abort "Usage: bin/test-browser [--spinel]" unless ARGV.empty? || ARGV == ["--spinel"]
-spinel = ARGV.first == "--spinel"
-system("bin/spinel-build", exception: true) if spinel
+abort "Usage: bin/test-browser [--spinel|--aot]" unless [[], ["--spinel"], ["--aot"]].include?(ARGV)
+mode = ARGV.first
+flags = mode == "--aot" ? [mode] : []
+system("bin/spinel-build", *flags, exception: true) if mode
 
 def playwright(session, dir, *args)
   output, status = Open3.capture2e("playwright-cli", "-s=#{session}", *args, chdir: dir)
@@ -32,9 +33,9 @@ begin
   }
   Dir.mktmpdir("sake-browser") do |dir|
     session = "sake-#{Process.pid}"
-    server = if spinel
+    server = if mode
                env["HOST"] = "127.0.0.1"
-               ["bin/sake-spinel"]
+               ["bin/sake-spinel", *flags]
              else
                ["bundle", "exec", "puma", "-C", "config/puma.rb", "-b", "tcp://127.0.0.1:#{port}"]
              end

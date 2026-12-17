@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Fluxpinel binary of the server: build/xpin/fluxpinel.
-# Needs xpin (matz/spinel, fluxpinel/), libpq, libpg_query and a C compiler.
-# XPIN names the xpin command when it is not on PATH.
+# Build Fluxpinel by default, or a standalone Spinel binary with --aot.
+# SPINEL names the standalone compiler. XPIN names the Fluxpinel tool.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -16,4 +15,13 @@ rm -rf vendor/sqlql
 mkdir -p vendor/sqlql
 cp -R "$sqlql_dir/lib" vendor/sqlql/lib
 
-"$XPIN" build
+case "${1:-}" in
+  --aot)
+    mkdir -p build
+    ruby script/aot_commands.rb > build/aot_commands.rb
+    "${SPINEL:-spinel}" --strict-require -D SAKE_FULL_AOT -I vendor/sqlql/lib \
+      bin/sake-spinel.rb -o build/sake-aot
+    ;;
+  "") "$XPIN" build ;;
+  *) echo "Usage: bin/spinel-build [--aot]" >&2; exit 1 ;;
+esac

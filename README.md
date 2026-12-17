@@ -22,10 +22,10 @@
   - UI 上から `QUERY /sqlql` に対して読み取り専用 SQL を直接実行可能
   - AI エージェント向け MCP サーバーを HTTP (`POST /mcp`) と stdio (`bin/mcp-stdio`) の両方で提供
 
-## Fluxpinel 版サーバ（検証用）
+## Spinel 版サーバ（検証用）
 
-SQLQL Core、libpq、libpg_query を Spinel でネイティブコンパイルし、HTTP まわりをインタプリタで動かす構成があります。
-ビルド方法、境界、制限は [docs/spinel.md](docs/spinel.md) を参照してください。
+`bin/spinel-build --aot` で HTTP、SQLQL、SSE、認証、MCP を含むサーバーをコンパイルし、`bin/sake-spinel --aot` で起動します。
+両方のコマンドで引数を省くと従来の Fluxpinel 版を使います。[ビルドと検証の手順](docs/spinel.md)
 
 ## ブラウザ版
 

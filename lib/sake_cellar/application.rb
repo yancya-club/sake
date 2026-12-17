@@ -16,7 +16,11 @@ require "sqlql/adapters/rack/sse"
 require "sqlql/adapters/mcp/server"
 
 require_relative "schema"
-require_relative "command_loader"
+if defined?(SAKE_FULL_AOT)
+  require_relative "../../build/aot_commands"
+else
+  require_relative "command_loader"
+end
 require_relative "auth"
 
 module SakeCellar

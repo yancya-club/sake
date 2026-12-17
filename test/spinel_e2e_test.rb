@@ -9,15 +9,18 @@ require "openssl"
 require "socket"
 require "tmpdir"
 
-# Builds the Fluxpinel binary (bin/spinel-build), starts it (bin/sake-spinel)
-# against a throwaway PostgreSQL cluster and drives it over HTTP.
-# Omitted without xpin: put it on PATH or name it with XPIN.
+# Exercise the HTTP server against a throwaway PostgreSQL cluster.
+# SPINEL selects standalone AOT. Otherwise use XPIN or xpin on PATH.
 class SpinelE2ETest < Test::Unit::TestCase
   ROOT = File.expand_path("..", __dir__)
   ADMIN_TOKEN = "spinel-e2e-admin-token"
 
   class << self
     attr_reader :base_uri, :server_log, :server_pid
+
+    def aot?
+      ENV.key?("SPINEL")
+    end
 
     def xpin
       @xpin ||= begin
@@ -28,7 +31,7 @@ class SpinelE2ETest < Test::Unit::TestCase
     end
 
     def available?
-      ENV["SAKE_SKIP_SPINEL_E2E"] != "1" && !xpin.nil?
+      ENV["SAKE_SKIP_SPINEL_E2E"] != "1" && (aot? || !xpin.nil?)
     end
 
     def run!(*cmd, env: {})
@@ -44,7 +47,14 @@ class SpinelE2ETest < Test::Unit::TestCase
       # A Unix socket path has a short limit, so the cluster is under /tmp.
       @tmp_dir = Dir.mktmpdir("sake-sp-", "/tmp")
       sock_dir = run!("ruby", "script/dev_pg.rb", "start", @tmp_dir).lines.last.strip
-      run!("bin/spinel-build", env: { "XPIN" => xpin })
+      if aot?
+        run!("bin/spinel-build", "--aot")
+        # No server Ruby sources, gems or interpreter in the deployment directory.
+        FileUtils.cp("build/sake-aot", @tmp_dir)
+        FileUtils.cp_r("public", @tmp_dir)
+      else
+        run!("bin/spinel-build", env: { "XPIN" => xpin })
+      end
 
       port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
       @base_uri = URI("http://127.0.0.1:#{port}")
@@ -55,9 +65,9 @@ class SpinelE2ETest < Test::Unit::TestCase
           "SQLQL_WRITE_URL" => "postgres://sqlql_app@/sake_test?host=#{sock_dir}",
           "SAKE_ADMIN_TOKEN" => ADMIN_TOKEN,
           "SAKE_HTTP_READ_TIMEOUT" => "2",
-          "PORT" => port.to_s
+          "HOST" => "127.0.0.1", "PORT" => port.to_s, "SPINEL_WORKERS" => "1"
         },
-        "bin/sake-spinel", chdir: ROOT, out: @server_log, err: @server_log
+        (aot? ? "./sake-aot" : "bin/sake-spinel"), chdir: (aot? ? @tmp_dir : ROOT), out: @server_log, err: @server_log
       )
       wait_until_healthy
     end
@@ -88,7 +98,7 @@ class SpinelE2ETest < Test::Unit::TestCase
   end
 
   def setup
-    omit("Requires xpin (Fluxpinel); set XPIN or put xpin on PATH") unless self.class.available?
+    omit("Set SPINEL for AOT or supply xpin for Fluxpinel") unless self.class.available?
   end
 
   def request(method, path, body: nil, headers: {}, admin: false)
@@ -115,7 +125,7 @@ class SpinelE2ETest < Test::Unit::TestCase
     [res.code.to_i, JSON.parse(res.body)]
   end
 
-  def test_runs_on_fluxpinel_with_the_native_part
+  def test_runs_on_spinel
     log = File.read(self.class.server_log)
     assert_match(/sake-spinel \(spinel /, log)
   end
@@ -324,8 +334,16 @@ class SpinelE2ETest < Test::Unit::TestCase
         "kty" => "RSA", "kid" => "kid-1", "alg" => "RS256",
         "n" => b64.(key.n.to_s(2)), "e" => b64.(key.e.to_s(2))
       }] }))
+      if self.class.aot?
+        binary = File.join(dir, "jwt-test")
+        self.class.run!(ENV.fetch("SPINEL"), "--strict-require", "-D", "SAKE_FULL_AOT", "-I", "vendor/sqlql/lib",
+                        "test/support/spinel_access_jwt.rb", "-o", binary)
+        runner = [binary]
+      else
+        runner = ["build/xpin/fluxpinel", "test/support/spinel_access_jwt.rb"]
+      end
       out = self.class.run!(
-        "build/xpin/fluxpinel", "test/support/spinel_access_jwt.rb", jwks_file,
+        *runner, jwks_file,
         jwt.(key, {}),
         jwt.(key, { "email" => "other@example.com" }),
         jwt.(key, { "aud" => ["other-aud"] }),
