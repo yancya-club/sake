@@ -15,6 +15,7 @@ require "sqlql/adapters/rack/app"
 require "sqlql/adapters/rack/sse"
 require "sqlql/adapters/mcp/server"
 
+require_relative "../../public/inventory"
 require_relative "schema"
 if defined?(SAKE_FULL_AOT)
   require_relative "../../build/aot_commands"
@@ -141,7 +142,7 @@ module SakeCellar
       @engine = build_engine(executor: @executor, command_registry: @command_registry, max_rows: 500)
       @schema = @engine.schema
 
-      @live_query_manager = SQLQL::Core::LiveQueryManager.new(engine: @engine)
+      @live_query_manager = SQLQL::Core::LiveQueryManager.new(engine: @engine, shared_queries: [Inventory::LIVE_SQL])
 
       @sqlql_rack = SQLQL::Adapters::Rack::App.new(
         engine: @engine,

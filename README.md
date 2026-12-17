@@ -31,7 +31,8 @@
 
 `/` では PicoRuby.wasm 上の Funicular が在庫一覧を描画します。既存の JavaScript 版は `/?legacy` で開けます。どちらも同じデータを読み書きします。
 
-- `public/sqlql.rb` が SQLQL 0.2.0 に JSON を送信します。読み取りは `QUERY` を使い、405 または 501 が返った場合だけ `POST` で再試行します。コマンドは最初から `POST` で送り、自動再試行しません。
+- `public/sqlql.rb` が SQLQL に JSON を送信します。読み取りは `QUERY` を使い、405 または 501 が返った場合だけ `POST` で再試行します。コマンドは最初から `POST` で送り、自動再試行しません。
+- 在庫の購読 SQL は `public/inventory.rb` の `Inventory::LIVE_SQL` に定義しています。SQLQL の `shared_queries` にこの SQL だけを登録し、同じプロセス内で権限・実行条件・CTE が一致する購読の再検索を変更通知ごとにまとめます。初回の読み込みと各画面の再取得は個別に実行します。
 - `public/boot.js` が Fetch で SSE を受信します。初回接続・再接続の snapshot と更新通知のたびに、Ruby 側で一覧・集計・フィルター・表示中の詳細を再取得します。
 - `public/vendor/funicular/` の実行ファイルは `gem unpack funicular -v 0.5.2` で展開した `lib/funicular/vendor/picoruby/dist/` の配布物です。Rails や外部 CDN を使わず、Rack から配信します。
 
