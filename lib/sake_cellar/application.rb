@@ -33,7 +33,6 @@ module SakeCellar
       @max_events = max_events
       @closed = false
       @mutex = Mutex.new
-      @registry.register(self)
     end
 
     def each
@@ -79,13 +78,19 @@ module SakeCellar
   end
 
   class StreamRegistry
-    def initialize
+    def initialize(limit)
+      @limit = limit
       @mutex = Mutex.new
       @streams = []
     end
 
     def register(stream)
-      @mutex.synchronize { @streams << stream }
+      @mutex.synchronize do
+        return false if @streams.size >= @limit
+
+        @streams << stream
+        true
+      end
     end
 
     def unregister(stream)
@@ -115,6 +120,7 @@ module SakeCellar
       cdc_url: nil,
       logger: nil,
       sse_heartbeat_seconds: 20,
+      sse_limit: Integer(ENV.fetch("PUMA_THREADS", 8)) - 1,
       sse_max_events: nil
     )
       @root_dir = root_dir
@@ -122,10 +128,11 @@ module SakeCellar
       @command_registry = CommandLoader.load_commands(commands_dir: File.join(@root_dir, "db/commands"))
       @executor = executor
       @authenticator = authenticator
+      @allowed_origins = allowed_origins
       @logger = logger
       @sse_heartbeat_seconds = sse_heartbeat_seconds
       @sse_max_events = sse_max_events
-      @stream_registry = StreamRegistry.new
+      @stream_registry = StreamRegistry.new(sse_limit)
 
       @engine = build_engine(executor: @executor, command_registry: @command_registry, max_rows: 500)
       @schema = @engine.schema
@@ -248,9 +255,19 @@ module SakeCellar
 
       req_path = env["PATH_INFO"].to_s.chomp("/")
       method = env["REQUEST_METHOD"].to_s.upcase
-      if req_path == "/sqlql" && method == "POST"
+      if req_path == "/sqlql" && %w[POST QUERY].include?(method)
+        # Let SQLQL reject disallowed origins and media types before our SSE handler.
+        origin = env["HTTP_ORIGIN"].to_s
+        if @allowed_origins && !origin.empty? && !@allowed_origins.include?(origin)
+          return @sqlql_rack.call(env)
+        end
+        media_type = env["CONTENT_TYPE"].to_s.partition(";").first.strip.downcase
+        if method == "QUERY" && !SQLQL::Adapters::Rack::App::QUERY_MEDIA_TYPES.include?(media_type)
+          return @sqlql_rack.call(env)
+        end
+
         raw_body = read_rack_body(env)
-        normalized_body, sql_text, why_text = normalize_query_payload(raw_body, env["CONTENT_TYPE"].to_s)
+        normalized_body, sql_text, why_text = normalize_query_payload(raw_body, media_type)
         env = env.merge("rack.input" => StringIO.new(normalized_body))
 
         if sql_text && SQLQL::Core::LiveQueryParser.parse(sql_text).live?
@@ -329,6 +346,11 @@ module SakeCellar
         max_events: @sse_max_events
       )
 
+      unless @stream_registry.register(body)
+        body.close
+        return json_response(503, { "error" => "live stream capacity reached" }, { "retry-after" => "6" })
+      end
+
       [
         200,
         {
@@ -353,7 +375,7 @@ module SakeCellar
     # (`SELECT * FROM (<sql>) __sqlql_user_query LIMIT ...`) never raise a syntax error.
     # Multi-statement SQL (e.g. `SELECT 1; SELECT 2;`) still retains its inner `;` and is rejected by SQLQL AST validator.
     def normalize_query_payload(raw_body, content_type)
-      if content_type.downcase.include?("application/json")
+      if content_type == "application/json"
         parsed = JSON.parse(raw_body)
         if parsed.is_a?(Hash) && parsed["sql"].is_a?(String)
           cleaned = strip_trailing_semicolon(parsed["sql"])

@@ -19,13 +19,21 @@
 - **リアルタイム更新 (`EMIT CHANGES`)**:
   - PostgreSQL `LISTEN/NOTIFY` トリガと SQLQL SSE により、在庫変更をブラウザへ即時反映
 - **インタラクティブ SQLQL Console & MCP Server**:
-  - UI 上から `POST /sqlql` に対して読み取り専用 SQL を直接実行可能
+  - UI 上から `QUERY /sqlql` に対して読み取り専用 SQL を直接実行可能
   - AI エージェント向け MCP サーバーを HTTP (`POST /mcp`) と stdio (`bin/mcp-stdio`) の両方で提供
 
 ## Fluxpinel 版サーバ（検証用）
 
 SQLQL Core、libpq、libpg_query を Spinel でネイティブコンパイルし、HTTP まわりをインタプリタで動かす構成があります。
 ビルド方法、境界、制限は [docs/spinel.md](docs/spinel.md) を参照してください。
+
+## ブラウザ版
+
+`/` では PicoRuby.wasm 上の Funicular が在庫一覧を描画します。既存の JavaScript 版は `/?legacy` で開けます。どちらも同じデータを読み書きします。
+
+- `public/sqlql.rb` が SQLQL 0.2.0 に JSON を送信します。読み取りは `QUERY` を使い、405 または 501 が返った場合だけ `POST` で再試行します。コマンドは最初から `POST` で送り、自動再試行しません。
+- `public/boot.js` が Fetch で SSE を受信します。初回接続・再接続の snapshot と更新通知のたびに、Ruby 側で一覧・集計・フィルター・表示中の詳細を再取得します。
+- `public/vendor/funicular/` の実行ファイルは `gem unpack funicular -v 0.5.2` で展開した `lib/funicular/vendor/picoruby/dist/` の配布物です。Rails や外部 CDN を使わず、Rack から配信します。
 
 ## 初期登録済みボトル（地下セラー 10本・すべて一升瓶 1800ml）
 
@@ -69,7 +77,7 @@ bin/dev
 | エンドポイント | メソッド | 説明 |
 |---|---|---|
 | `/` | `GET` | 日本酒セラー Web UI |
-| `/sqlql` | `POST` | SQLQL 読み取り専用クエリ（末尾 `EMIT CHANGES` で SSE 配信） |
+| `/sqlql` | `QUERY` / `POST` | SQLQL 読み取り専用クエリ（末尾 `EMIT CHANGES` で SSE 配信） |
 | `/sqlql/commands/:name` | `POST` | CQRS コマンド実行（`admin` 認証必須） |
 | `/mcp` | `POST` | MCP JSON-RPC 2.0 エンドポイント（`describe_schema` / `query` / `run_command`） |
 | `/auth/status` | `GET` | 現在の認証ロール確認 |
@@ -91,7 +99,10 @@ SAKE_MCP_ROLE=admin ./bin/mcp-stdio
 
 ```sh
 bundle exec rake
+node --test test/logout_test.js
 ```
+
+`playwright-cli` が使える環境では `bin/test-browser` で一時 PostgreSQL とローカルの Puma を起動し、検索、管理操作、別タブへの反映、ログアウト、501 受信時の互換動作、旧画面を検証できます。
 
 ## デプロイ構成（home-proxmox LXC 107 + PostgreSQL 18 + Cloudflare Tunnel）
 

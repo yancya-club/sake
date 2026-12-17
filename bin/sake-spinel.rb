@@ -42,6 +42,7 @@ app = SakeSpinel::Application.new(
   allowed_origins: allowed_origins,
   start_cdc: ENV.fetch("SAKE_ENABLE_CDC", "true").downcase != "false",
   cdc_url: read_url,
+  sse_limit: SakeSpinel::HttpServer::MAX_CONNECTIONS - 1,
   logger: $stdout
 )
 

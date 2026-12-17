@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>sake.yancya.club — 地下日本酒セラー</title>
   <meta name="description" content="yancya の地下セラーに保存している日本酒の在庫・熟成・テイスティング記録（Powered by SQLQL）" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -61,7 +62,7 @@
       <div class="console-header">
         <div>
           <h2>SQLQL Read-Only Console</h2>
-          <p class="muted"><code>POST /sqlql</code> に直接 PostgreSQL <code>SELECT</code> クエリを送信します（AST検証＋CTEサンドボックス＋LabelPolicy適用）。</p>
+          <p class="muted"><code>QUERY /sqlql</code> に直接 PostgreSQL <code>SELECT</code> クエリを送信します（AST検証＋CTEサンドボックス＋LabelPolicy適用）。</p>
         </div>
         <button id="btn-close-console" class="icon-btn" type="button" aria-label="閉じる">✕</button>
       </div>
@@ -74,7 +75,7 @@
       </div>
       <textarea id="sql-input" class="sql-textarea" rows="4" spellcheck="false">SELECT id, name, brewery, brew_year, polishing_ratio, abv, smv, status FROM sake_bottles ORDER BY id</textarea>
       <div class="console-footer">
-        <button id="btn-run-sql" class="btn btn-primary" type="button">クエリ実行 (POST /sqlql)</button>
+        <button id="btn-run-sql" class="btn btn-primary" type="button">クエリ実行 (QUERY /sqlql)</button>
         <span id="sql-status" class="muted"></span>
       </div>
       <pre id="sql-output" class="sql-output hidden"></pre>
@@ -107,13 +108,14 @@
     </section>
 
     <!-- Bottle Grid -->
-    <section id="bottle-grid" class="bottle-grid" aria-live="polite"></section>
+    <section id="bottle-grid" aria-live="polite"></section>
+    <p id="loading" class="muted">セラーを読み込んでいます… <a href="/?legacy">旧画面を開く</a></p>
     <div id="empty-state" class="empty-state hidden">条件に一致する日本酒がありません。</div>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span><a href="https://yancya.club">yancya.club</a> / sake.yancya.club</span>
+      <span><a href="https://yancya.club">yancya.club</a> / sake.yancya.club · <a id="switch-ui" href="/?legacy">旧画面</a></span>
       <span>Built with <a href="https://github.com/sqlql/sqlql" target="_blank" rel="noopener">SQLQL</a> · PostgreSQL-native CQRS + Live Query + MCP</span>
     </div>
   </footer>
@@ -133,7 +135,10 @@
         <div class="photo-stage">
           <img id="detail-main-photo" src="" alt="" />
         </div>
-        <div class="photo-switcher" id="detail-photo-switcher"></div>
+        <div class="photo-switcher" id="detail-photo-switcher">
+          <button id="photo-front" class="btn btn-outline" type="button">表ラベル</button>
+          <button id="photo-back" class="btn btn-ghost" type="button">裏ラベル</button>
+        </div>
       </div>
       <div class="detail-info">
         <dl class="spec-grid" id="detail-specs"></dl>
@@ -154,6 +159,7 @@
           <p id="detail-private-notes"></p>
         </div>
 
+        <div id="detail-error" class="form-error hidden"></div>
         <div id="detail-admin-actions" class="admin-actions hidden">
           <button id="btn-action-open" class="btn btn-primary" type="button">開栓する</button>
           <button id="btn-action-taste" class="btn btn-outline" type="button">テイスティング記録</button>
@@ -309,7 +315,13 @@
       <button type="button" class="icon-btn" data-close-dialog="action-dialog" aria-label="閉じる">✕</button>
     </div>
     <form id="action-form" class="modal-body form-stack">
-      <div id="action-fields" class="form-stack"></div>
+      <div id="action-fields" class="form-stack">
+        <p id="qa-delete" class="muted">このボトルと記録を削除します。この操作は取り消せません。</p>
+        <label id="qa-rem-field" class="field"><span>残量 (%)</span><input id="qa-rem" type="number" min="0" max="100" class="input" /></label>
+        <label id="qa-temp-field" class="field"><span>飲用温度</span><input id="qa-temp" class="input" placeholder="例: ぬる燗 45℃ / 常温" /></label>
+        <label id="qa-rating-field" class="field"><span>評価 (1〜5)</span><input id="qa-rating" type="number" min="1" max="5" class="input" /></label>
+        <label id="qa-comment-field" class="field"><span>感想</span><textarea id="qa-comment" class="input" rows="3"></textarea></label>
+      </div>
       <div id="action-error" class="form-error hidden"></div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" data-close-dialog="action-dialog">キャンセル</button>
@@ -320,6 +332,11 @@
 
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script src="/app.js"></script>
+  <script type="text/ruby" src="/sqlql.rb"></script>
+  <script type="text/ruby" src="/inventory.rb"></script>
+  <script type="text/ruby" src="/details.rb"></script>
+  <script type="text/ruby" src="/admin.rb"></script>
+  <script type="text/ruby" src="/cellar.rb"></script>
+  <script src="/boot.js"></script>
 </body>
 </html>

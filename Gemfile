@@ -2,7 +2,7 @@
 
 source "https://rubygems.org"
 
-gem "sqlql", github: "sqlql/sqlql"
+gem "sqlql", "~> 0.2.0"
 gem "pg", "~> 1.5"
 gem "pg_query", "~> 6.0"
 gem "puma", "~> 6.4"

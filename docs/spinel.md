@@ -21,6 +21,12 @@ Fluxpinel 構成だけが読む変数は `SAKE_HTTP_READ_TIMEOUT` です。
 `XPIN=... bundle exec rake` を実行すると、`test/spinel_e2e_test.rb` がバイナリをビルドし、使い捨ての PostgreSQL を相手に、HTTP 越しに動作を検証します。
 `xpin` が見つからない環境では、このテストは omit されます。
 
+### ブラウザでの検証
+
+`XPIN=/path/to/xpin bin/test-browser --spinel` は、Fluxpinel をビルドし、一時 PostgreSQL とローカルサーバーを起動して、Puma 版と同じテストを実行します。`playwright-cli` が必要です。
+通常の読み取りと SSE 購読に HTTP QUERY を使い、別タブへの変更反映、管理操作、ログアウト、501 応答時の POST への切り替え、旧画面を確認します。
+Fluxpinel 版の SSE 登録上限は HTTP サーバーの接続上限（256）から 1 を引いた値です。これはコード上の上限で、同時接続の性能を測定した値ではありません。
+
 ### Linux でのビルド
 
 Ubuntu 24.04（LXC 107、x86_64）で、ビルドできることと、E2E テストが通ることを確認しています。

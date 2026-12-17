@@ -159,6 +159,21 @@ class SpinelE2ETest < Test::Unit::TestCase
     assert_equal("401", request("get", "/auth/status", headers: { "authorization" => "Bearer wrong" }).code)
   end
 
+  def test_funicular_assets
+    wasm = request("head", "/vendor/funicular/picoruby.wasm")
+    assert_equal("application/wasm", wasm["content-type"])
+    assert_equal("text/plain; charset=utf-8", request("head", "/cellar.rb")["content-type"])
+  end
+
+  def test_http_query
+    uri = self.class.base_uri + "/sqlql"
+    req = Net::HTTPGenericRequest.new("QUERY", true, true, uri, "content-type" => "application/json")
+    req.body = JSON.generate(sql: "SELECT * FROM cellar_summary;", why: "spinel e2e")
+    res = Net::HTTP.start(uri.host, uri.port) { |http| http.request(req) }
+    assert_equal("200", res.code, res.body)
+    assert_equal(6, JSON.parse(res.body).first["brewery_count"])
+  end
+
   def test_static_files
     res = request("get", "/")
     assert_equal("200", res.code)
@@ -259,13 +274,15 @@ class SpinelE2ETest < Test::Unit::TestCase
     assert_equal("405", request("get", "/mcp").code)
   end
 
-  def test_live_query_streams_a_change_from_listen_notify
+  data("POST" => "POST", "QUERY" => "QUERY")
+  def test_live_query_streams_a_change_from_listen_notify(method)
     events = Thread::Queue.new
+    id = method == "QUERY" ? 6 : 5
     uri = self.class.base_uri + "/sqlql"
     reader = Thread.new do
       Net::HTTP.start(uri.host, uri.port) do |http|
-        req = Net::HTTP::Post.new(uri, "content-type" => "application/json")
-        req.body = JSON.generate({ sql: "SELECT remaining_pct FROM sake_bottles WHERE id = 5 EMIT CHANGES", why: "spinel e2e" })
+        req = Net::HTTPGenericRequest.new(method, true, true, uri, "content-type" => "application/json")
+        req.body = JSON.generate({ sql: "SELECT remaining_pct FROM sake_bottles WHERE id = #{id} EMIT CHANGES", why: "spinel e2e" })
         http.request(req) do |res|
           res.read_body do |chunk|
             chunk.scan(/^event: (\w+)\ndata: (.*)$/) { |name, data| events << [name, JSON.parse(data)] }
@@ -280,7 +297,7 @@ class SpinelE2ETest < Test::Unit::TestCase
     assert_equal("snapshot", name)
     assert_equal([{ "remaining_pct" => 100 }], data["rows"])
 
-    status, body = command("open_sake_bottle", { bottle_id: 5, remaining_pct: 70 })
+    status, body = command("open_sake_bottle", { bottle_id: id, remaining_pct: 70 })
     assert_equal(200, status, body.inspect)
 
     name, data = events.pop(timeout: 5)

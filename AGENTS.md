@@ -31,3 +31,11 @@
 
 - `/home/sake/spinel-verify/` に、spinel（`c37cf0644`）、libpg_query 18.1.0、このリポジトリの検証用チェックアウトがある（1.2 GB）。本番の `/opt/sake` と `sake-cellar` サービスには触れていない。
 - `sake` ユーザーのログインシェルでは Ruby に PATH が通っていない。`~/.local/share/mise/installs/ruby/4.0.10/bin` を PATH に足し、`LC_ALL=C.UTF-8` を指定する。
+
+## ブラウザと HTTP の検証
+
+- `bin/test-browser` は一時 PostgreSQL にシードを投入して実際に登録・削除する。呼び出すのはこのスクリプトだけにし、`test/browser.js` を本番に向けない。
+- `XPIN=~/.ghq/github.com/matz/spinel/fluxpinel/build/xpin bin/test-browser --spinel` で Fluxpinel をビルドして同じブラウザテストを実行できる。
+- Puma で `QUERY` を検証するときは `config/puma.rb` を読み込む。Puma 6.6.1 の既定設定では Rack 到達前に 501 になる。Rack 単体のテストでは検出できない。
+- `lib/sake_cellar/application.rb` は接続数制限と heartbeat のために Live Query を SQLQL より先に処理する。SQLQL 更新時は Origin・Content-Type・認証の扱いも確認する。
+- ブラウザで実行される Ruby は `public/` 配下にある。Funicular の配布物を更新するときは README の展開元にある JS と WASM を同じ版で揃える。
