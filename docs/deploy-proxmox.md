@@ -91,12 +91,28 @@ SAKE_ADMIN_EMAILS=yancya@upec.jp
 
 ## 日常のアップデート
 
-2026-12-18 に本番を SQLQL 0.2.1 を使うフル AOT 版 `2960b62` に更新しました。systemd の [ドロップイン](../deploy/proxmox/90-full-aot.conf) が起動先を指定します。基本ユニットと `/opt/sake` の Puma 版は復旧用に残しています。
+2026-12-18 に本番を SQLQL 0.2.1 を使うフル AOT 版 `2960b62` に更新しました。2026-12-29 に `public/` だけを更新した `33cf169` に切り替えました（実行ファイルは `2960b62` のビルドをコピーしたもの）。systemd の [ドロップイン](../deploy/proxmox/90-full-aot.conf) が起動先を指定します。基本ユニットと `/opt/sake` の Puma 版は復旧用に残しています。
 
 1. Linux x86-64 の独立した作業ディレクトリで [フル AOT 版](spinel.md) をビルドし、`SPINEL` を設定した状態で `bundle exec rake` を実行します。本番 DB をテストに使わないでください。
 2. 検証した `build/sake-aot` と同じコミットの `public/` を、新しい `/opt/sake-releases/<短縮SHA>/` の直下に配置します。サービスユーザーは sake、ポートは環境ファイルの 9292 です。DB の変更がある場合は旧版との互換性と関数の同期を別途確認します。
 3. ドロップインの作業ディレクトリと実行ファイルを新しい版に合わせ、LXC 内の `/etc/systemd/system/sake-cellar.service.d/90-full-aot.conf` に配置します。`systemctl daemon-reload` と `systemctl restart sake-cellar` を実行します。
 4. `readlink /proc/$(systemctl show -p MainPID --value sake-cellar)/exe` で実行ファイルを、`readlink /proc/$(systemctl show -p MainPID --value sake-cellar)/cwd` で作業ディレクトリを確認します。両方が同じリリースを指すことを確かめ、公開 URL の healthz、在庫、QUERY、LIVE 表示を確認します。
+
+### `public/` だけを変えた更新
+
+サーバー側のコード（`lib/`、`db/commands/`、`bin/`）が前のリリースから変わっていなければ、実行ファイルをビルドし直す必要はありません。手元のリポジトリから次を実行します。`OLD` は今のリリース、`NEW` は配備するコミットの短縮 SHA です。
+
+```sh
+git diff --stat OLD NEW -- lib db bin   # 何も出ないことを確かめる
+git archive NEW public | ssh proxmox "pct exec 107 -- bash -c 'set -eu
+  R=/opt/sake-releases; test ! -e \$R/NEW; mkdir \$R/NEW
+  cp -a \$R/OLD/sake-aot \$R/OLD/public \$R/NEW/
+  tar -x -C \$R/NEW --no-same-owner -f -
+  chown -R root:root \$R/NEW; chmod -R u=rwX,go=rX \$R/NEW
+  diff -rq \$R/OLD/public \$R/NEW/public'"
+```
+
+`diff` が意図したファイルだけを挙げることを確かめてから、上の手順 3 と 4 を行います。`.js` と `.css` は Cloudflare とブラウザが4時間キャッシュするので、`index.html` の `?v=` が新しい中身のハッシュになっていることを `bundle exec rake` で確かめておきます。
 
 ### Puma への切り戻し
 
