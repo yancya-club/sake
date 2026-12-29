@@ -45,4 +45,5 @@
 - `lib/sake_cellar/application.rb` は接続数制限と heartbeat のために Live Query を SQLQL より先に処理する。SQLQL 更新時は Origin・Content-Type・認証の扱いも確認する。
 - 用語の解説は `public/glossary.rb` の `Glossary::ENTRIES` にある。語を足すときは「本文中での書かれ方」も並べる。詳細ダイアログの `annotate` に通した欄だけがボタンになる（蔵元名は「桑原酒場」が「原酒」に当たるので通していない）。出典を確かめていない語は出典を `nil` にしてリンクを出さない。
 - `public/*.rb` は PicoRuby で動く。`glossary.rb` は正規表現と `sort_by` を避けて書いてある。CRuby のテストが通っても、`bin/test-browser` で動くことを確かめる。
+- Cloudflare とブラウザは `.js` と `.css` を4時間キャッシュする（`.rb` と `index.html` はキャッシュされない）。`boot.js` か `styles.css` を変えたら、`index.html` の `?v=` を `test/static_assets_test.rb` が示す値に直す。`app.js` と `vendor/funicular/` の JS にはこの仕組みが無い。
 - ブラウザで実行される Ruby は `public/` 配下にある。Funicular の配布物を更新するときは README の展開元にある JS と WASM を同じ版で揃える。
