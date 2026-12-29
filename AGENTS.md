@@ -16,6 +16,7 @@
 - `XPIN=~/.ghq/github.com/matz/spinel/fluxpinel/build/xpin bundle exec rake`：Fluxpinel 版もビルドして検証する（25 秒ほど）。
 - `test/spinel_support_test.rb` は、Fluxpinel 版のうち素の Ruby で書いた部品（`StaticFiles`、`JwksFetcher`）を CRuby で検証する。
 - どちらも使い捨ての PostgreSQL を `/tmp` 配下に立てる（Unix ソケットのパス長制限のため）。
+- `Bundler::CorruptBundlerInstallError`（実行中の Bundler 4.1.2 と 4.0.20 の不一致）で落ちる Mac では、`BUNDLER_VERSION=4.1.2` を付けて `rake` や `bin/test-browser` を実行する。`bundle install` も同じ理由で失敗するので、足りない gem は `gem install` で個別に入れる。
 
 ## Fluxpinel 版を触るときの注意
 
@@ -42,4 +43,6 @@
 - `XPIN=~/.ghq/github.com/matz/spinel/fluxpinel/build/xpin bin/test-browser --spinel` で Fluxpinel をビルドして同じブラウザテストを実行できる。
 - Puma で `QUERY` を検証するときは `config/puma.rb` を読み込む。Puma 6.6.1 の既定設定では Rack 到達前に 501 になる。Rack 単体のテストでは検出できない。
 - `lib/sake_cellar/application.rb` は接続数制限と heartbeat のために Live Query を SQLQL より先に処理する。SQLQL 更新時は Origin・Content-Type・認証の扱いも確認する。
+- 用語の解説は `public/glossary.rb` の `Glossary::ENTRIES` にある。語を足すときは「本文中での書かれ方」も並べる。詳細ダイアログの `annotate` に通した欄だけがボタンになる（蔵元名は「桑原酒場」が「原酒」に当たるので通していない）。出典を確かめていない語は出典を `nil` にしてリンクを出さない。
+- `public/*.rb` は PicoRuby で動く。`glossary.rb` は正規表現と `sort_by` を避けて書いてある。CRuby のテストが通っても、`bin/test-browser` で動くことを確かめる。
 - ブラウザで実行される Ruby は `public/` 配下にある。Funicular の配布物を更新するときは README の展開元にある JS と WASM を同じ版で揃える。

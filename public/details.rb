@@ -10,15 +10,49 @@ module BottleDetails
     node
   end
 
+  # 用語集に載っている語だけをボタンにして、残りは文字のまま並べる。
+  def annotate(node, text)
+    node.textContent = ""
+    Glossary.segments(text.to_s).each do |part, key|
+      if key
+        term = append(node, "button", "term", part)
+        term.setAttribute("type", "button")
+        term.setAttribute("data-term", key)
+      else
+        node.appendChild(JS.document.createTextNode(part))
+      end
+    end
+    node
+  end
+
+  def show_term(term)
+    key = term.dataset.term.to_s
+    entry = Glossary.entry(key)
+    return unless entry
+    el("term-title").textContent = entry["title"]
+    el("term-reading").textContent = entry["reading"]
+    period = key == "BY" ? Glossary.brew_year(term.textContent.to_s) : nil
+    el("term-period").textContent = period.to_s
+    show("term-period", period)
+    el("term-body").textContent = entry["body"]
+    source = Glossary::SOURCES[entry["source"]]
+    if source
+      el("term-source").textContent = source["label"]
+      el("term-source").href = source["url"]
+    end
+    show("term-source-wrap", source)
+    JS.global.placeNear(el("term-popover"), term)
+  end
+
   def display_details(b)
     @current = b
-    el("detail-title").textContent = b["name"]
+    annotate(el("detail-title"), b["name"])
     el("detail-brewery").textContent = [b["brewery"], b["prefecture"], b["municipality"]].compact.join(" / ")
     badges = el("detail-badges")
     badges.textContent = ""
     append(badges, "span", "badge badge-#{b['status']}", STATUS_LABELS[b["status"]])
-    append(badges, "span", "badge badge-by", b["brew_year"]) if b["brew_year"]
-    append(badges, "span", "pill", b["category"])
+    annotate(append(badges, "span", "badge badge-by", ""), b["brew_year"]) if b["brew_year"]
+    annotate(append(badges, "span", "pill", ""), b["category"]) if b["category"]
     photo(b, b["front_image_path"] ? "front" : "back")
     %w[front back].each { |side| show("photo-#{side}", b["#{side}_image_path"]) }
     specs = el("detail-specs")
@@ -34,12 +68,12 @@ module BottleDetails
     pairs.each do |label, item|
       next if item.to_s.empty?
       pair = append(specs, "div", "spec-item", "")
-      append(pair, "dt", "", label)
-      append(pair, "dd", "", item)
+      annotate(append(pair, "dt", "", ""), label)
+      annotate(append(pair, "dd", "", ""), item)
     end
     %w[label tasting].each do |key|
       text = b["#{key}_notes"].to_s
-      el("detail-#{key}-notes").textContent = text
+      annotate(el("detail-#{key}-notes"), text)
       show("detail-#{key}-notes-wrap", !text.empty?)
     end
     price = b["purchase_price_jpy"]
@@ -85,6 +119,10 @@ module BottleDetails
 
   def wire_details
     on("detail-dialog", "close") { @current = nil }
+    on("detail-dialog") do |event|
+      term = event.target.closest(".term")
+      show_term(term) if term
+    end
     %w[front back].each { |side| on("photo-#{side}") { photo(@current, side) } }
     on("bottle-grid") do |event|
       card = event.target.closest("article")

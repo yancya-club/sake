@@ -863,3 +863,67 @@ dialog.modal::backdrop {
     width: 100%;
   }
 }
+
+/* 用語集に載っている語。押すと解説のポップアップが出る。 */
+.term {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted var(--gold);
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  cursor: help;
+}
+
+.term:hover,
+.term:focus-visible {
+  color: var(--gold);
+  border-bottom-style: solid;
+}
+
+.term-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(340px, calc(100vw - 16px));
+  background: #1d2633;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+  font-size: 0.86rem;
+}
+
+.term-popover p {
+  margin: 6px 0 0;
+}
+
+.term-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  color: var(--gold);
+}
+
+.term-head .muted {
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+}
+
+.term-period {
+  color: #f3c87a;
+}
+
+.term-source {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.term + .term {
+  margin-left: 3px;
+}
