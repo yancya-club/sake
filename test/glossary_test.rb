@@ -53,15 +53,24 @@ class GlossaryTest < Test::Unit::TestCase
   end
 
   def test_brew_year_period
-    assert_equal("R7BY は令和7酒造年度（2025BY）。2025年7月1日〜2026年6月30日に造られた酒です。", Glossary.brew_year("R7BY"))
-    assert_equal("2024BY は令和6酒造年度（2024BY）。2024年7月1日〜2025年6月30日に造られた酒です。", Glossary.brew_year("2024BY"))
-    assert_equal("H30BY は平成30酒造年度（2018BY）。2018年7月1日〜2019年6月30日に造られた酒です。", Glossary.brew_year("H30BY"))
-    assert_equal("R1BY は令和元酒造年度（2019BY）。2019年7月1日〜2020年6月30日に造られた酒です。", Glossary.brew_year("R1BY"))
+    assert_equal("R7BY は令和7酒造年度（2025BY）。2025年7月1日〜2026年6月30日に造られた酒です。", Glossary.brew_year("R7BY", 2026))
+    assert_equal("2024BY は令和6酒造年度（2024BY）。2024年7月1日〜2025年6月30日に造られた酒です。", Glossary.brew_year("2024BY", 2026))
+    assert_equal("H30BY は平成30酒造年度（2018BY）。2018年7月1日〜2019年6月30日に造られた酒です。", Glossary.brew_year("H30BY", 2026))
+    assert_equal("R1BY は令和元酒造年度（2019BY）。2019年7月1日〜2020年6月30日に造られた酒です。", Glossary.brew_year("R1BY", 2026))
   end
 
-  def test_brew_year_without_an_era_is_not_guessed
-    assert_nil(Glossary.brew_year("30BY"))
-    assert_nil(Glossary.brew_year("BY"))
-    assert_nil(Glossary.brew_year("RxBY"))
+  def test_brew_year_without_an_era_is_the_latest_era_that_has_reached_that_year
+    assert_equal("30BY は平成30酒造年度（2018BY）。2018年7月1日〜2019年6月30日に造られた酒です。", Glossary.brew_year("30BY", 2026))
+    assert_match(/令和8酒造年度（2026BY）/, Glossary.brew_year("8BY", 2026))
+    assert_match(/平成9酒造年度（1997BY）/, Glossary.brew_year("9BY", 2026))
+    assert_match(/令和9酒造年度（2027BY）/, Glossary.brew_year("9BY", 2027))
+    assert_match(/昭和63酒造年度（1988BY）/, Glossary.brew_year("63BY", 2026))
+  end
+
+  def test_brew_year_that_cannot_be_read
+    assert_nil(Glossary.brew_year("BY", 2026))
+    assert_nil(Glossary.brew_year("RxBY", 2026))
+    assert_nil(Glossary.brew_year("0BY", 2026))
+    assert_nil(Glossary.brew_year("99BY", 2026))
   end
 end

@@ -32,6 +32,12 @@ async page => {
   if (!await id("detail-dialog").evaluate(dialog => dialog.open)) throw Error("Escape closed the dialog with the popover");
   await page.keyboard.press("Escape");
   await id("detail-dialog").waitFor({ state: "hidden" });
+  await cards.filter({ hasText: "玉櫻" }).click();
+  await page.locator("#detail-badges .term", { hasText: "30BY" }).click();
+  await waitText("term-period", "平成30酒造年度");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await id("detail-dialog").waitFor({ state: "hidden" });
   await click("btn-auth");
   await fill("auth-token-input", "test-admin-secret-token");
   await page.click("#auth-form button[type=submit]");

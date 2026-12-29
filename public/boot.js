@@ -22,6 +22,11 @@
       toastTimer = setTimeout(() => toast.classList.add("hidden"), 3000);
     };
     window.prettyRows = json => JSON.stringify(JSON.parse(json), null, 2);
+    // The brewery year in progress: it starts on July 1. PicoRuby calls it with a dummy argument.
+    window.brewYearNow = () => {
+      const today = new Date();
+      return today.getFullYear() - (today.getMonth() < 6 ? 1 : 0);
+    };
     // Show a popover just below `anchor`, or above it when there is no room below.
     window.placeNear = (box, anchor) => {
       const at = anchor.getBoundingClientRect();

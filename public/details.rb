@@ -31,7 +31,7 @@ module BottleDetails
     return unless entry
     el("term-title").textContent = entry["title"]
     el("term-reading").textContent = entry["reading"]
-    period = key == "BY" ? Glossary.brew_year(term.textContent.to_s) : nil
+    period = key == "BY" ? Glossary.brew_year(term.textContent.to_s, JS.global.brewYearNow(0).to_i) : nil
     el("term-period").textContent = period.to_s
     show("term-period", period)
     el("term-body").textContent = entry["body"]
