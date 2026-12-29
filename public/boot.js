@@ -22,6 +22,27 @@
       toastTimer = setTimeout(() => toast.classList.add("hidden"), 3000);
     };
     window.prettyRows = json => JSON.stringify(JSON.parse(json), null, 2);
+    // The brewery year in progress: it starts on July 1. PicoRuby calls it with a dummy argument.
+    window.brewYearNow = () => {
+      const today = new Date();
+      return today.getFullYear() - (today.getMonth() < 6 ? 1 : 0);
+    };
+    // Show a popover just below `anchor`, or above it when there is no room below.
+    window.placeNear = (box, anchor) => {
+      const at = anchor.getBoundingClientRect();
+      box.hidePopover();
+      box.showPopover();
+      const gap = 6, edge = 8;
+      const left = Math.max(edge, Math.min(at.left, innerWidth - box.offsetWidth - edge));
+      const below = at.bottom + gap;
+      const fits = below + box.offsetHeight + edge <= innerHeight || at.top - gap - box.offsetHeight < edge;
+      box.style.left = left + "px";
+      box.style.top = (fits ? below : at.top - gap - box.offsetHeight) + "px";
+      // The popover is fixed to the viewport, so it would drift away from a scrolled term.
+      for (const pane of [box.parentElement.querySelector(".modal-body"), window]) {
+        pane.addEventListener("scroll", () => box.hidePopover(), { once: true });
+      }
+    };
     document.getElementById("bottle-grid").addEventListener("keydown", event => {
       if (event.key === " ") event.preventDefault();
     });
